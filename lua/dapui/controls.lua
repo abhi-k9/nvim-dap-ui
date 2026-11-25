@@ -3,15 +3,15 @@ local config = require("dapui.config")
 
 local M = {}
 
-local controls_active = false
+local active_buffer
 M.refresh_control_panel = function() end
 
 function M.enable_controls(element)
-  if controls_active then
+  local buffer = element.buffer()
+  if active_buffer == buffer then
     return
   end
-  controls_active = true
-  local buffer = element.buffer()
+  active_buffer = buffer
 
   local group = vim.api.nvim_create_augroup("DAPUIControls", {})
 
@@ -46,13 +46,17 @@ function M.enable_controls(element)
     group = group,
     callback = M.refresh_control_panel,
   })
-  -- If original buffer is deleted, this will get newest element buffer
+  -- Buffer creation can open windows, so defer it until after BufWipeout.
+  -- An intervening open() may already have installed a newer binding.
   vim.api.nvim_create_autocmd("BufWipeout", {
     buffer = buffer,
     group = group,
     callback = vim.schedule_wrap(function()
-      controls_active = false
-      M.enable_controls(element)
+      if active_buffer == buffer then
+        active_buffer = nil
+        M.enable_controls(element)
+        M.refresh_control_panel()
+      end
     end),
   })
 

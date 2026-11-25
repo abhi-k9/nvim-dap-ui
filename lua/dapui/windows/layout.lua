@@ -26,6 +26,32 @@ local WindowLayout = {}
 
 function WindowLayout:open()
   if self:is_open() then
+    -- Wiping an element can close its split while its siblings stay open.
+    -- Split the nearest surviving sibling so other windows keep their IDs.
+    for i, old in ipairs(self.opened_wins) do
+      if not api.nvim_win_is_valid(old) then
+        local neighbor = i - 1
+        if neighbor == 0 then
+          neighbor = i + 1
+          while not api.nvim_win_is_valid(self.opened_wins[neighbor]) do
+            neighbor = neighbor + 1
+          end
+        end
+        local horizontal = self.layout_type == "horizontal"
+        local forward = (horizontal and vim.o.splitright) or (not horizontal and vim.o.splitbelow)
+        local after = (neighbor < i) == forward
+        local get_buffer = self.win_bufs[old]
+        api.nvim_win_call(self.opened_wins[neighbor], function()
+          vim.cmd((after and "belowright " or "aboveleft ") .. (horizontal and "vsplit" or "split"))
+          local win = api.nvim_get_current_win()
+          api.nvim_set_current_buf(get_buffer())
+          self.opened_wins[i] = win
+          self.win_bufs[old] = nil
+          self.win_bufs[win] = get_buffer
+          self:_init_win_settings(win)
+        end)
+      end
+    end
     return
   end
   local cur_win = api.nvim_get_current_win()
@@ -118,6 +144,12 @@ end
 function WindowLayout:update_sizes()
   if not self:is_open() then
     return
+  end
+  -- A surviving split temporarily occupies space reserved for a wiped sibling.
+  for _, win in ipairs(self.opened_wins) do
+    if not api.nvim_win_is_valid(win) then
+      return
+    end
   end
   local area_size = self:_area_size()
   if area_size == 0 then
