@@ -188,11 +188,27 @@ function Canvas:render_buffer(buffer, action_keys)
       self.prompt.callback(value)
     end)
     if self.prompt.fill then
-      api.nvim_buf_set_lines(buffer, 0, 0, true, { self.prompt.fill })
+      -- The prompt owns the last line. Keep rendered rows and their mappings in place.
+      local text = self.prompt.text .. self.prompt.fill
+      local row = #lines
+      if row == 0 or lines[row] ~= "" then
+        row = row + 1
+      end
+      api.nvim_buf_set_lines(buffer, row - 1, -1, false, { text })
       if api.nvim_get_current_buf() == buffer then
-        api.nvim_input("I")
-        api.nvim_input("<C-d>")
-        api.nvim_input("<End>")
+        local win = api.nvim_get_current_win()
+        local tick = api.nvim_buf_get_changedtick(buffer)
+        -- Enter insert mode after rendering, only if this edit still owns focus.
+        vim.schedule(function()
+          if
+            api.nvim_get_current_win() == win
+            and api.nvim_get_current_buf() == buffer
+            and api.nvim_buf_get_changedtick(buffer) == tick
+          then
+            api.nvim_win_set_cursor(win, { row, #text })
+            vim.cmd("startinsert!")
+          end
+        end)
       end
     end
     api.nvim_buf_set_option(buffer, "modified", false)
