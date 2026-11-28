@@ -18,7 +18,6 @@ local function horizontal_layout(height, position, win_configs, buffers)
 
   local function open_tray_win(index)
     vim.cmd(index == 1 and open_cmd .. " " .. " split" or "vsplit")
-    return buffers[index]
   end
 
   local win_states = {}
@@ -34,6 +33,7 @@ local function horizontal_layout(height, position, win_configs, buffers)
     get_area_size = api.nvim_win_get_height,
     set_win_size = api.nvim_win_set_width,
     set_area_size = api.nvim_win_set_height,
+    buffers = buffers,
     open_index = open_tray_win,
   })
 end
@@ -42,7 +42,6 @@ local function vertical_layout(width, position, win_configs, buffers)
   local open_cmd = position == "left" and "topleft" or "botright"
   local function open_side_win(index)
     vim.cmd(index == 1 and open_cmd .. " " .. "vsplit" or "split")
-    return buffers[index]
   end
 
   local win_states = {}
@@ -58,6 +57,7 @@ local function vertical_layout(width, position, win_configs, buffers)
     get_area_size = api.nvim_win_get_width,
     set_area_size = api.nvim_win_set_width,
     set_win_size = api.nvim_win_set_height,
+    buffers = buffers,
     open_index = open_side_win,
   })
 end

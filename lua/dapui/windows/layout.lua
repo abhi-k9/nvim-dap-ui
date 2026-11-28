@@ -12,12 +12,12 @@ local util = require("dapui.util")
 
 ---@class dapui.WindowLayout
 ---@field opened_wins integer[]
----@field win_bufs table<integer, fun(): integer>
+---@field buffers table<integer, fun(): integer>
 ---@field win_states table<integer,dapui.WinState>
 ---@field area_state dapui.AreaState
 ---@field layout_type "horizontal" | "vertical"
 --
----@field open_index fun(index: number): fun(): integer
+---@field open_index fun(index: number)
 ---@field get_win_size fun(win_id: integer): integer
 ---@field get_area_size fun(win_id: integer): integer
 ---@field set_win_size fun(win_id: integer, size: integer)
@@ -40,14 +40,12 @@ function WindowLayout:open()
         local horizontal = self.layout_type == "horizontal"
         local forward = (horizontal and vim.o.splitright) or (not horizontal and vim.o.splitbelow)
         local after = (neighbor < i) == forward
-        local get_buffer = self.win_bufs[old]
+        local get_buffer = self.buffers[i]
         api.nvim_win_call(self.opened_wins[neighbor], function()
           vim.cmd((after and "belowright " or "aboveleft ") .. (horizontal and "vsplit" or "split"))
           local win = api.nvim_get_current_win()
           api.nvim_set_current_buf(get_buffer())
           self.opened_wins[i] = win
-          self.win_bufs[old] = nil
-          self.win_bufs[win] = get_buffer
           self:_init_win_settings(win)
         end)
       end
@@ -56,12 +54,12 @@ function WindowLayout:open()
   end
   local cur_win = api.nvim_get_current_win()
   for i, _ in pairs(self.win_states) do
-    local get_buffer = self.open_index(i)
+    self.open_index(i)
+    local get_buffer = self.buffers[i]
     local win_id = api.nvim_get_current_win()
     api.nvim_set_current_buf(get_buffer())
     self.opened_wins[i] = win_id
     self:_init_win_settings(win_id)
-    self.win_bufs[win_id] = get_buffer
   end
   self:resize()
   -- Fails if cur win was floating that closed
@@ -70,9 +68,9 @@ end
 
 function WindowLayout:force_buffers(keep_current)
   local curwin = api.nvim_get_current_win()
-  for win, get_buffer in pairs(self.win_bufs) do
-    local bufnr = get_buffer()
+  for i, win in ipairs(self.opened_wins) do
     local valid, curbuf = pcall(api.nvim_win_get_buf, win)
+    local bufnr = valid and self.buffers[i]()
     if valid and curbuf ~= bufnr then
       if api.nvim_buf_is_loaded(bufnr) and api.nvim_buf_is_valid(bufnr) then
         -- pcall necessary to avoid erroring with `mark not set` although no mark are set
@@ -224,7 +222,6 @@ end
 
 function WindowLayout:new(layout)
   layout.opened_wins = {}
-  layout.win_bufs = {}
   setmetatable(layout, self)
   self.__index = self
   return layout

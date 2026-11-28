@@ -9,14 +9,16 @@ describe("checking window layout", function()
     { id = "b", size = 0.2 },
     { id = "c", size = 0.2 },
   }
-  local buffers
+  local buffers, calls
 
   before_each(function()
-    buffers = {}
+    buffers, calls = {}, {}
     for index, win_conf in ipairs(win_configs) do
       local buf = api.nvim_create_buf(true, true)
       api.nvim_buf_set_name(buf, win_conf.id)
+      calls[index] = 0
       buffers[index] = function()
+        calls[index] = calls[index] + 1
         return buf
       end
     end
@@ -61,6 +63,28 @@ describe("checking window layout", function()
     for _, win_config in pairs(win_configs) do
       assert.equal(-1, vim.fn.bufwinid(win_config.id))
     end
+  end)
+
+  it("only resolves buffers for live windows across repeated opens", function()
+    for _ = 1, 25 do
+      layout:open()
+      calls = { 0, 0, 0 }
+      layout:force_buffers(false)
+      assert.same({ 1, 1, 1 }, calls)
+      layout:close()
+      layout:force_buffers(false)
+      assert.same({ 1, 1, 1 }, calls)
+      assert.same({}, layout.opened_wins)
+    end
+  end)
+
+  it("skips a missing split until open repairs it", function()
+    api.nvim_win_close(layout.opened_wins[2], true)
+    calls = { 0, 0, 0 }
+    layout:force_buffers(false)
+    assert.same({ 1, 0, 1 }, calls)
+    layout:open()
+    assert.equal(buffers[2](), api.nvim_win_get_buf(layout.opened_wins[2]))
   end)
 
   it("retains sizes on close", function()
