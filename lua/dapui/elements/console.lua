@@ -25,7 +25,7 @@ return function()
         vim.cmd("normal! G")
       end, { silent = true, buffer = console_buf })
       nio.api.nvim_create_autocmd({ "InsertEnter", "CursorMoved" }, {
-        group = nio.api.nvim_create_augroup("dap-repl-au", { clear = true }),
+        group = nio.api.nvim_create_augroup("DAPUIConsole", { clear = true }),
         buffer = console_buf,
         callback = function()
           local active_buf = nio.api.nvim_win_get_buf(0)
