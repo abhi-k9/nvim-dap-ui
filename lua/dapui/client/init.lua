@@ -138,14 +138,11 @@ local function create_client(session_factory, breakpoints)
   local request = setmetatable({}, {
     __index = function(_, command)
       return function(args)
-        local start = vim.loop.now()
         local err, body = async_request(command, args)
-        local diff = vim.loop.now() - start
         if err then
           error(Error(err, { command = command, args = args }))
-        elseif body.error then
-          error(Error(body.err, { command = command, args = args }))
         end
+        -- nvim-dap reports protocol failures via err. A successful body is optional.
         return body
       end
     end,

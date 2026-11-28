@@ -59,6 +59,44 @@ describe("DAP client lifecycle", function()
     assert.same({ 1, 2 }, counts)
   end)
 
+  local function responding_client(err, body)
+    local s = { seq = 1 }
+    function s:request(_, _, callback)
+      local seq = self.seq
+      self.seq = seq + 1
+      vim.schedule(function()
+        callback(err, body, seq)
+      end)
+    end
+    return client(function()
+      return s
+    end)
+  end
+
+  nio.tests.it("accepts a successful response without a body", function()
+    assert.is_nil(responding_client(nil, nil).request.disconnect({}))
+  end)
+
+  nio.tests.it("passes successful adapter-specific bodies through unchanged", function()
+    local body = { result = "ok", error = "adapter-specific diagnostic" }
+    assert.equal(body, responding_client(nil, body).request.customCommand({}))
+  end)
+
+  nio.tests.it("preserves protocol error details and request context", function()
+    local failure = {
+      message = "evaluation failed",
+      body = { error = { format = "Unknown name: {name}", variables = { name = "missing" } } },
+    }
+    local args = { expression = "missing" }
+    local ok, err = pcall(responding_client(failure, nil).request.evaluate, args)
+    assert.False(ok)
+    assert.equal(failure.message, err.message)
+    assert.same(failure.body, err.body)
+    assert.equal("evaluate", err.command)
+    assert.same(args, err.args)
+    assert.Truthy(tostring(err):find("Unknown name: missing", 1, true))
+  end)
+
   nio.tests.it("handles out-of-order responses and releases completed request markers", function()
     local s = session()
     local c = client(function()
