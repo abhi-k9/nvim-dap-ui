@@ -187,19 +187,28 @@ function M.open_buf(bufnr, line, column)
 end
 
 function M.get_selection(start, finish)
-  local start_line, start_col = start[2], start[3]
-  local finish_line, finish_col = finish[2], finish[3]
-
-  if start_line > finish_line or (start_line == finish_line and start_col > finish_col) then
-    start_line, start_col, finish_line, finish_col = finish_line, finish_col, start_line, start_col
+  local exclusive = vim.o.selection == "exclusive"
+  if vim.fn.exists("*getregion") == 1 then
+    return vim.fn.getregion(start, finish, { exclusive = exclusive })
   end
 
-  local lines = vim.fn.getline(start_line, finish_line)
-  if #lines == 0 then
-    return
+  -- Neovim before 0.10 has no getregion(). Positions are one-based byte columns.
+  if start[2] > finish[2] or (start[2] == finish[2] and start[3] > finish[3]) then
+    start, finish = finish, start
   end
-  lines[#lines] = string.sub(lines[#lines], 1, finish_col)
-  lines[1] = string.sub(lines[1], start_col)
+  local lines = vim.fn.getline(start[2], finish[2])
+  local end_col = finish[3] - 1
+  if exclusive and #lines > 1 and end_col == 0 then
+    table.remove(lines)
+  else
+    local last = lines[#lines]
+    if not exclusive or (#lines == 1 and start[3] == finish[3]) then
+      local width = vim.fn.byteidx(last:sub(end_col + 1), 1)
+      end_col = width < 0 and #last or end_col + width
+    end
+    lines[#lines] = last:sub(1, end_col)
+  end
+  lines[1] = lines[1]:sub(start[3])
   return lines
 end
 
