@@ -105,4 +105,58 @@ describe("breakpoints element", function()
       { "DapUIBreakpointsInfo", 7, 3, 7, 15 },
     }, highlights)
   end)
+
+  a.it("deletes the last disabled breakpoint and its file heading", function()
+    local function row(text)
+      breakpoints.render()
+      for i, line in ipairs(nio.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+        if line:find(text, 1, true) then
+          return i
+        end
+      end
+    end
+    local line = row("line_b_2")
+    tests.util.get_mappings(buf).t(line)
+    tests.util.get_mappings(buf).d(row("line_b_2"))
+    assert.is_nil(row("test_b:"))
+    assert.is_nil(row("line_b_2"))
+  end)
+
+  a.it("edits, clears and cancels breakpoint fields while preserving enabled state", function()
+    local select_ui, input_ui = vim.ui.select, vim.ui.input
+    local selected, input = 2, "4"
+    local ok, err = pcall(function()
+      vim.ui.select = function(items, _, cb)
+        cb(items[selected])
+      end
+      vim.ui.input = function(_, cb)
+        cb(input)
+      end
+      local function action(key)
+        breakpoints.render()
+        tests.util.get_mappings(buf)[key](3)
+      end
+      local function bp()
+        return client.breakpoints.get_buf(vim.fn.bufnr("test_a"))[2]
+      end
+      action("e")
+      assert.equal("4", bp().hitCondition)
+      assert.equal("a + 3 == 3", bp().condition)
+      action("t")
+      selected, input = 3, "item={i}"
+      action("e")
+      assert.is_nil(bp())
+      action("t")
+      assert.equal("item={i}", bp().logMessage)
+      selected, input = 1, nil
+      action("e")
+      assert.equal("a + 3 == 3", bp().condition)
+      selected, input = 2, ""
+      action("e")
+      assert.is_nil(bp().hitCondition)
+      assert.equal("item={i}", bp().logMessage)
+    end)
+    vim.ui.select, vim.ui.input = select_ui, input_ui
+    assert(ok, err)
+  end)
 end)

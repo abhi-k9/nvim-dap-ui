@@ -73,7 +73,9 @@ return function(client)
           "Debug server doesn't support setting " .. (variable.evaluateName or variable.name),
           vim.log.levels.WARN
         )
+        return
       end
+      client.variables.refresh()
     end)
     if not ok then
       util.notify(util.format_error(err))

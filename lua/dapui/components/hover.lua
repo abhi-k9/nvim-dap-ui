@@ -37,11 +37,17 @@ return function(client, send_ready)
         canvas:set_prompt("> ", prompt_func, { fill = expression })
       end
 
+      local context = client.variables.context()
+      local requested = expression
       local success, hover_expr = pcall(
         client.request.evaluate,
         { expression = expression, context = expr_context, frameId = frame.id }
       )
 
+      if context ~= client.variables.context() or requested ~= expression then
+        canvas.valid = false
+        return
+      end
       local var_ref = success and hover_expr.variablesReference
 
       local prefix
@@ -91,8 +97,8 @@ return function(client, send_ready)
         canvas:write("\n")
       end
 
-      if expanded and var_ref then
-        render_vars.render(canvas, expression, var_ref, config.render.indent)
+      if expanded and var_ref and var_ref > 0 then
+        render_vars.render(canvas, expression, hover_expr, config.render.indent)
       end
       canvas:remove_line()
     end,

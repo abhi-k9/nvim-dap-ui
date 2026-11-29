@@ -57,7 +57,7 @@ return function(client, send_ready)
 
         -- only render expanded scopes to save resources
         if not closed_scopes[scope.name] then
-          render_vars.render(canvas, scope.name, scope.variablesReference, config.render.indent)
+          render_vars.render(canvas, scope.name, scope, config.render.indent)
         end
 
         if i < #scopes then

@@ -25,36 +25,73 @@ return function(client, send_ready)
 
   ---@type dapui.watches.Watch[]
   local watches = {}
-  local edit_index = nil
+  local editing
   local rendered_exprs = {}
   local rendered_step = client.lib.step_number()
   local render_vars = require("dapui.components.variables")(client, send_ready)
 
+  local cwd, path, writable
+  local store = config.persist_watches and require("dapui.watch_store")
+
+  local function select_project()
+    if not store then
+      return
+    end
+    local current = vim.fn.getcwd(-1, -1)
+    if current == cwd then
+      return
+    end
+    cwd = current
+    local project_path = store.path(cwd)
+    if project_path ~= path then
+      path = project_path
+      watches, writable = store.load(path)
+      rendered_exprs, editing = {}, nil
+      render_vars.cancel_edit()
+    end
+  end
+
+  local function save()
+    if store and writable ~= false then
+      store.save(path, watches)
+    end
+  end
+
   local function add_watch(value)
+    select_project()
     if #value > 0 then
       watches[#watches + 1] = {
         expression = value,
         expanded = false,
       }
+      save()
       send_ready()
     end
   end
 
   local function edit_expr(new_value, index)
-    index = index or edit_index
-    edit_index = nil
-    if #new_value > 0 then
-      watches[index].expression = new_value
+    select_project()
+    local watch = index and watches[index] or editing
+    editing = nil
+    if watch and #new_value > 0 then
+      watch.expression = new_value
+      save()
     end
     send_ready()
   end
 
   local function remove_expr(expr_i)
+    select_project()
+    if watches[expr_i] == editing then
+      editing = nil
+    end
     table.remove(watches, expr_i)
+    save()
     send_ready()
   end
 
   local function toggle_expression(expr_i)
+    select_project()
     watches[expr_i].expanded = not watches[expr_i].expanded
     send_ready()
   end
@@ -64,15 +101,17 @@ return function(client, send_ready)
     edit = edit_expr,
     remove = remove_expr,
     get = function()
+      select_project()
       return vim.deepcopy(watches)
     end,
     expand = toggle_expression,
     ---@param canvas dapui.Canvas
     render = function(canvas)
-      if not edit_index then
+      select_project()
+      if not editing then
         canvas:set_prompt("> ", add_watch)
       else
-        canvas:set_prompt("> ", edit_expr, { fill = watches[edit_index].expression })
+        canvas:set_prompt("> ", edit_expr, { fill = editing.expression })
       end
 
       if vim.tbl_count(watches) == 0 then
@@ -82,8 +121,9 @@ return function(client, send_ready)
       local frame_id = client.session
         and client.session.current_frame
         and client.session.current_frame.id
+      local context = client.variables.context()
       local step = client.lib.step_number()
-      for i, watch in pairs(watches) do
+      for i, watch in ipairs(watches) do
         local success, evaluated
         if running then
           success, evaluated = pcall(
@@ -92,6 +132,10 @@ return function(client, send_ready)
           )
         else
           success, evaluated = false, { message = "No active session" }
+        end
+        if context ~= client.variables.context() or watch ~= watches[i] then
+          canvas.valid = false
+          return
         end
         local prefix = config.icons[watch.expanded and "expanded" or "collapsed"]
 
@@ -126,7 +170,8 @@ return function(client, send_ready)
           canvas:write(line, { group = var_group })
           canvas:add_mapping("remove", partial(remove_expr, i))
           canvas:add_mapping("edit", function()
-            edit_index = i
+            render_vars.cancel_edit()
+            editing = watch
             send_ready()
           end)
           if success then
@@ -138,7 +183,7 @@ return function(client, send_ready)
 
         local var_ref = success and evaluated.variablesReference or 0
         if watch.expanded and var_ref > 0 then
-          render_vars.render(canvas, watch.expression, var_ref, config.render.indent)
+          render_vars.render(canvas, watch.expression, evaluated, config.render.indent)
         end
         if rendered_step ~= step then
           rendered_exprs[i] = evaluated.result

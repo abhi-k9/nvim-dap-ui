@@ -10,9 +10,13 @@ return function(client)
   ---@text
   --- Displays the available scopes and variables within them.
   ---
+  --- Expand the Load more… row to display another page of children.
+  --- Set render.variable_page_size to 0 for a full fetch.
+  ---
   --- Mappings:
   --- - `edit`: Edit the value of a variable
   --- - `expand`: Toggle showing any children of variable.
+  --- - `watch`: Add a variable with an evaluate name to Watches.
   --- - `repl`: Send variable to REPL
   dapui.elements.scopes = {}
 

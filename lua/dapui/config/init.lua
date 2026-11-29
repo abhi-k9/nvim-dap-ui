@@ -4,6 +4,7 @@ local dapui = {}
 ---@toc_entry Configuration Options
 
 ---@class dapui.Config
+---@field persist_watches boolean Save watch expressions per project
 ---@field wrap boolean Whether or not to wrap UI text
 ---@field icons dapui.Config.icons
 ---@field mappings table<dapui.Action, string|string[]> Keys to trigger actions in elements
@@ -66,6 +67,7 @@ local dapui = {}
 ---@field indent integer Default indentation size
 ---@field max_type_length? integer Maximum number of characters to allow a type
 --- name to fill before trimming
+---@field variable_page_size integer Children per variable page (0 disables paging)
 ---@field max_value_lines? integer Maximum number of lines to allow a value to
 --- fill before trimming
 ---@field sort_variables? fun(a: dapui.types.Variable, b: dapui.types.Variable):boolean Sorting function to determine
@@ -79,6 +81,7 @@ local dapui = {}
 ---@nodoc
 local default_config = {
   wrap = false,
+  persist_watches = false,
   icons = { expanded = "", collapsed = "", current_frame = "" },
   mappings = {
     -- Use a table to apply multiple mappings
@@ -143,6 +146,7 @@ local default_config = {
   },
   render = {
     max_type_length = nil, -- Can be integer or nil.
+    variable_page_size = 100,
     max_value_lines = 100, -- Can be integer or nil.
     indent = 1,
   },
@@ -187,10 +191,20 @@ end
 ---@nodoc
 dapui.config = {}
 
+local function validate_render(render)
+  local size = render.variable_page_size
+  assert(
+    type(size) == "number" and size >= 0 and size % 1 == 0,
+    "render.variable_page_size must be a non-negative integer"
+  )
+  return render
+end
+
 function dapui.config.setup(config)
   config = config or {}
   local filled = vim.tbl_deep_extend("keep", config, default_config)
 
+  validate_render(filled.render)
   if config.layouts then
     filled.layouts = config.layouts
   end
@@ -223,7 +237,7 @@ end
 ---@param update dapui.Config.render
 ---@nodoc
 function dapui.config.update_render(update)
-  user_config.render = vim.tbl_deep_extend("keep", update, user_config.render)
+  user_config.render = validate_render(vim.tbl_deep_extend("keep", update, user_config.render))
 end
 
 function dapui.config.element_mapping(element)
