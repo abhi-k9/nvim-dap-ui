@@ -20,70 +20,111 @@ return function(client, send_ready)
     client.listen[event](send_ready)
   end
 
-  ---@param bp dapui.types.DAPBreakpoint
-  local function _toggle(bufnr, bp)
-    client.breakpoints.toggle(bufnr, bp.line, {
-      condition = bp.condition,
-      hit_condition = bp.hitCondition,
-      log_message = bp.logMessage,
-    })
+  local function options(bp)
+    return { condition = bp.condition, hit_condition = bp.hitCondition, log_message = bp.logMessage }
+  end
 
-    local buffer_breakpoints = client.breakpoints.get_buf(bufnr)
-    local enabled = false
-    for _, buf_bp in ipairs(buffer_breakpoints) do
-      if buf_bp.line == bp.line then
-        enabled = true
-        break
+  local function forget(buf, line)
+    local disabled = _disabled_breakpoints[buf]
+    if disabled then
+      disabled[line] = nil
+      if not next(disabled) then
+        _disabled_breakpoints[buf] = nil
       end
     end
+  end
 
-    if not _disabled_breakpoints[bufnr] then
-      _disabled_breakpoints[bufnr] = {}
-    end
-
-    if not enabled then
-      bp.enabled = false
-      _disabled_breakpoints[bufnr][bp.line] = bp
+  local function toggle(buf, bp)
+    if not (_disabled_breakpoints[buf] or {})[bp.line] then
+      _disabled_breakpoints[buf] = _disabled_breakpoints[buf] or {}
+      _disabled_breakpoints[buf][bp.line] = bp
+      client.breakpoints.remove(buf, bp.line)
     else
-      _disabled_breakpoints[bufnr][bp.line] = nil
+      client.breakpoints.set(buf, bp.line, options(bp))
+      forget(buf, bp.line)
     end
     send_ready()
   end
 
-  local function _get_breakpoints()
-    ---@type table<integer, dapui.types.DAPBreakpoint[]>
-    local bps = client.breakpoints.get()
-    local merged_breakpoints = {}
-    local buffers = {}
-    for buf, _ in pairs(bps) do
-      buffers[buf] = true
+  local fields = {
+    { key = "condition", label = "Condition" },
+    { key = "hitCondition", label = "Hit condition" },
+    { key = "logMessage", label = "Log message" },
+  }
+
+  local function edit(buf, line, field)
+    if not field then
+      vim.ui.select(fields, {
+        prompt = "Edit breakpoint",
+        format_item = function(item)
+          return item.label
+        end,
+      }, function(item)
+        if item then
+          edit(buf, line, item)
+        end
+      end)
+      return
     end
-    for bufnr, _ in pairs(_disabled_breakpoints) do
-      buffers[bufnr] = true
-    end
-    for bufnr, _ in pairs(buffers) do
-      local buf_points = bps[bufnr] or {}
-      for _, bp in ipairs(buf_points) do
-        bp.enabled = true
-        if _disabled_breakpoints[bufnr] then
-          _disabled_breakpoints[bufnr][bp.line] = nil
+    local function current()
+      if not vim.api.nvim_buf_is_valid(buf) then
+        return
+      end
+      for _, bp in ipairs(client.breakpoints.get_buf(buf)) do
+        if bp.line == line then
+          return bp, true
         end
       end
-      merged_breakpoints[bufnr] = buf_points
-      for _, bp in pairs(_disabled_breakpoints[bufnr] or {}) do
-        table.insert(merged_breakpoints[bufnr], bp)
+      return (_disabled_breakpoints[buf] or {})[line], false
+    end
+    local bp = current()
+    if not bp then
+      return
+    end
+    vim.ui.input({ prompt = field.label .. ": ", default = bp[field.key] or "" }, function(value)
+      if value == nil then
+        return
       end
-      table.sort(merged_breakpoints[bufnr], function(a, b)
-        return a.line < b.line
-      end)
+      local target, enabled = current()
+      if not target then
+        return
+      end
+      target[field.key] = value ~= "" and value or nil
+      if enabled then
+        client.breakpoints.set(buf, line, options(target))
+      end
+      send_ready()
+    end)
+  end
+
+  local function _get_breakpoints()
+    local merged = client.breakpoints.get()
+    for buf, disabled in pairs(_disabled_breakpoints) do
+      if nio.api.nvim_buf_is_valid(buf) then
+        local points = merged[buf] or {}
+        for _, bp in ipairs(points) do
+          forget(buf, bp.line)
+        end
+        for _, bp in pairs(disabled) do
+          points[#points + 1] = bp
+        end
+        merged[buf] = points
+      else
+        _disabled_breakpoints[buf] = nil
+      end
     end
     local sorted = {}
-    for buffer, breakpoints in pairs(merged_breakpoints) do
-      sorted[#sorted + 1] = {
-        name = nio.api.nvim_buf_get_name(buffer),
-        buffer = buffer,
-        breakpoints = breakpoints,
-      }
+    for buffer, breakpoints in pairs(merged) do
+      if #breakpoints > 0 then
+        table.sort(breakpoints, function(a, b)
+          return a.line < b.line
+        end)
+        sorted[#sorted + 1] = {
+          name = nio.api.nvim_buf_get_name(buffer),
+          buffer = buffer,
+          breakpoints = breakpoints,
+        }
+      end
     end
     table.sort(sorted, function(a, b)
       return a.name < b.name
@@ -119,12 +160,17 @@ return function(client, send_ready)
           if vim.tbl_count(text) ~= 0 then
             canvas:add_mapping("open", jump_to_bp)
             canvas:add_mapping("remove", function()
-              client.breakpoints.remove(buffer, bp.line)
+              if (_disabled_breakpoints[buffer] or {})[bp.line] then
+                forget(buffer, bp.line)
+              else
+                client.breakpoints.remove(buffer, bp.line)
+              end
               send_ready()
             end)
             canvas:add_mapping("toggle", function()
-              _toggle(buffer, bp)
+              toggle(buffer, bp)
             end)
+            canvas:add_mapping("edit", util.partial(edit, buffer, bp.line))
             canvas:write(string.rep(" ", indent))
             local group
             if _disabled_breakpoints[buffer] and _disabled_breakpoints[buffer][bp.line] then
@@ -140,21 +186,22 @@ return function(client, send_ready)
             local info_indent = indent + #tostring(bp.line) + 1
             local whitespace = string.rep(" ", info_indent)
 
-            local function add_info(message, data)
+            local function add_info(message, data, field)
               canvas:add_mapping("open", jump_to_bp)
+              canvas:add_mapping("edit", util.partial(edit, buffer, bp.line, field))
               canvas:write(whitespace)
               canvas:write(message, { group = "DapUIBreakpointsInfo" })
               canvas:write(" " .. data .. "\n")
             end
 
             if bp.logMessage then
-              add_info("Log Message:", bp.logMessage)
+              add_info("Log Message:", bp.logMessage, fields[3])
             end
             if bp.condition then
-              add_info("Condition:", bp.condition)
+              add_info("Condition:", bp.condition, fields[1])
             end
             if bp.hitCondition then
-              add_info("Hit Condition:", bp.hitCondition)
+              add_info("Hit Condition:", bp.hitCondition, fields[2])
             end
           end
         end

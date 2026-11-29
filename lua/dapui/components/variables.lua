@@ -3,19 +3,13 @@ local util = require("dapui.util")
 local partial = util.partial
 local nio = require("nio")
 
----@class Variables
----@field frame_expanded_children table
----@field child_components table<number, Variables>
----@field var_to_set table | nil
----@field mode "set" | nil
----@field rendered_step integer | nil
----@field rendered_vars table[] | nil
-local Variables = {}
-
 ---@param client dapui.DAPClient
 ---@param send_ready function
 return function(client, send_ready)
   local expanded_children = {}
+  local page_context
+  local limits = {}
+  client.variables.on_refresh(send_ready)
 
   ---@type fun(value: string) | nil
   local prompt_func
@@ -36,21 +30,65 @@ return function(client, send_ready)
     return rendered_vars[path] and rendered_vars[path] ~= value
   end
 
-  ---@param canvas dapui.Canvas
-  ---@param parent_path string
-  ---@param parent_ref integer
-  ---@param indent integer
-  local function render(canvas, parent_path, parent_ref, indent)
-    if not canvas.prompt and prompt_func then
+  local function children(context, parent, limit, page_size)
+    local ref = parent.variablesReference
+    local total = (parent.indexedVariables or 0) + (parent.namedVariables or 0)
+    if parent.indexedVariables == nil and parent.namedVariables == nil then
+      total = math.huge
+    end
+    if page_size <= 0 or total <= page_size then
+      return client.variables.read(context, ref) or {}
+    end
+    local children = {}
+    while #children < math.min(limit, total) do
+      local count = math.min(page_size, total - #children)
+      local page, full = client.variables.read(context, ref, #children, count)
+      if full then
+        return page
+      end
+      if not page then
+        return children
+      end
+      -- A server that honors count but ignores start repeats its first page.
+      if #children > 0 and page[1] and children[1].name == page[1].name then
+        return client.variables.read(context, ref) or {}
+      end
+      vim.list_extend(children, page)
+      if #page < count then
+        if total ~= math.huge then
+          return client.variables.read(context, ref) or children
+        end
+        return children
+      end
+    end
+    return children, #children < total
+  end
+
+  local function render(canvas, parent_path, parent, indent)
+    if not canvas.valid then
+      return
+    end
+    local context = client.variables.context()
+    if page_context ~= context then
+      page_context, limits = context, {}
+      prompt_func, prompt_fill = nil, nil
+    end
+    if prompt_func then
       canvas:set_prompt("> ", prompt_func, { fill = prompt_fill })
     end
     indent = indent or 0
-    local success, var_data = pcall(client.request.variables, { variablesReference = parent_ref })
-    local variables = success and var_data.variables or {}
+    local page_size = config.render.variable_page_size
+    local limit = limits[parent_path] or page_size
+    local variables, more = children(context, parent, limit, page_size)
+    if context ~= client.variables.context() then
+      canvas.valid = false
+      return
+    end
     if config.render.sort_variables then
+      variables = vim.list_slice(variables)
       table.sort(variables, config.render.sort_variables)
     end
-    for _, variable in pairs(variables) do
+    for _, variable in ipairs(variables) do
       local var_path = parent_path .. "." .. variable.name
 
       canvas:write({
@@ -78,17 +116,19 @@ return function(client, send_ready)
             expanded_children[var_path] = not expanded_children[var_path]
             send_ready()
           end)
-          if variable.evaluateName then
-            canvas:add_mapping("repl", partial(util.send_to_repl, variable.evaluateName))
-            canvas:add_mapping("watch", partial(util.send_to_watches, variable.evaluateName))
-          end
+        end
+        if variable.evaluateName then
+          canvas:add_mapping("repl", partial(util.send_to_repl, variable.evaluateName))
+          canvas:add_mapping("watch", partial(util.send_to_watches, variable.evaluateName))
         end
         canvas:add_mapping("edit", function()
           prompt_func = function(new_value)
             nio.run(function()
               prompt_func = nil
               prompt_fill = nil
-              client.lib.set_variable(parent_ref, variable, new_value)
+              if context == client.variables.context() then
+                client.lib.set_variable(parent.variablesReference, variable, new_value)
+              end
               send_ready()
             end)
           end
@@ -111,12 +151,24 @@ return function(client, send_ready)
       end
 
       if expanded_children[var_path] and variable.variablesReference ~= 0 then
-        render(canvas, var_path, variable.variablesReference, indent + config.render.indent)
+        render(canvas, var_path, variable, indent + config.render.indent)
       end
+    end
+    if more then
+      canvas:add_mapping("expand", function()
+        if context == client.variables.context() then
+          limits[parent_path] = limit + page_size
+          send_ready()
+        end
+      end)
+      canvas:write(string.rep(" ", indent) .. "Load more…\n", { group = "DapUIDecoration" })
     end
   end
 
   return {
     render = render,
+    cancel_edit = function()
+      prompt_func, prompt_fill = nil, nil
+    end,
   }
 end

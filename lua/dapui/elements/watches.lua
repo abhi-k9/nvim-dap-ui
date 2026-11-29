@@ -13,6 +13,9 @@ return function(client)
   --- This uses a prompt buffer for input. To enter a new expression, just enter
   --- insert mode and you will see a prompt appear. Press enter to submit
   ---
+  --- Enable persist_watches to save expressions in order per Git root (or global
+  --- working directory outside Git). Restored watches start collapsed.
+  ---
   --- Mappings:
   ---
   --- - `expand`: Toggle showing the children of an expression.
@@ -26,6 +29,14 @@ return function(client)
   local send_ready = util.create_render_loop(function()
     dapui.elements.watches.render()
   end)
+
+  local group = vim.api.nvim_create_augroup("DapUIWatchProject", { clear = true })
+  if config.persist_watches then
+    vim.api.nvim_create_autocmd(
+      "DirChanged",
+      { group = group, pattern = "global", callback = send_ready }
+    )
+  end
 
   local watches = require("dapui.components.watches")(client, send_ready)
 

@@ -129,6 +129,9 @@ end
 ---Apply a render.canvas to a buffer
 ---@param buffer number
 function Canvas:render_buffer(buffer, action_keys)
+  if not self.valid then
+    return false
+  end
   local success, _ = pcall(api.nvim_buf_set_option, buffer, "modifiable", true)
   if not success then
     return false

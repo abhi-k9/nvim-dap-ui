@@ -9,14 +9,14 @@ good out of the box configuration.
 
 ## Installation
 
-Install with your favourite package manager alongside nvim-dap and nvim-nio
+Install this fork (`abhi-k9/nvim-dap-ui`) alongside nvim-dap and nvim-nio.
 
 [**dein**](https://github.com/Shougo/dein.vim):
 
 ```vim
 call dein#add("mfussenegger/nvim-dap")
 call dein#add("nvim-neotest/nvim-nio")
-call dein#add("rcarriga/nvim-dap-ui")
+call dein#add("abhi-k9/nvim-dap-ui")
 ```
 
 [**vim-plug**](https://github.com/junegunn/vim-plug)
@@ -24,19 +24,19 @@ call dein#add("rcarriga/nvim-dap-ui")
 ```vim
 Plug 'mfussenegger/nvim-dap'
 Plug 'nvim-neotest/nvim-nio'
-Plug 'rcarriga/nvim-dap-ui'
+Plug 'abhi-k9/nvim-dap-ui'
 ```
 
 [**packer.nvim**](https://github.com/wbthomason/packer.nvim)
 
 ```lua
-use { "rcarriga/nvim-dap-ui", requires = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
+use { "abhi-k9/nvim-dap-ui", requires = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
 ```
 
 [**lazy.nvim**](https://github.com/folke/lazy.nvim)
 
 ```lua
-{ "rcarriga/nvim-dap-ui", dependencies = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
+{ "abhi-k9/nvim-dap-ui", dependencies = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
 ```
 
 It is highly recommended to use [lazydev.nvim](https://github.com/folke/lazydev.nvim) to enable type checking for nvim-dap-ui to get
@@ -65,12 +65,14 @@ Elements can also be displayed temporarily in a floating window.
 
 Each element has a set of *mappings* for element-specific possible actions, detailed below for each element.
 The total set of actions/mappings and their default shortcuts are:
+
 - `edit`: `e`
-- `expand`: `<CR>` or left click
+- `expand`: `<CR>` or double left click
 - `open`: `o`
 - `remove`: `d`
 - `repl`: `r`
 - `toggle`: `t`
+- `watch`: `w`
 
 See `:h dapui.setup()` for configuration options and defaults.
 
@@ -87,7 +89,13 @@ Mappings:
 
 - `edit`: Edit the value of a variable
 - `expand`: Toggle showing any children of variable.
-- `repl`: Send variable to REPL
+- `repl`: Prefill the REPL with the variable’s evaluate name.
+- `watch`: Add the variable’s evaluate name to Watches.
+
+Large collections open in pages of 100 children. Use the expand mapping on
+**Load more…** to fetch another page. Set `render.variable_page_size` to change
+the page size or to `0` to fetch every child. Adapters that reject ranges or
+return the full collection use the full response.
 
 ### Threads and Stack Frames
 
@@ -120,6 +128,17 @@ Mappings:
 - `edit`: Edit an expression or set the value of a child variable.
 - `repl`: Send expression to REPL
 
+Enable project watch persistence with this setup option.
+
+```lua
+require("dapui").setup({ persist_watches = true })
+```
+
+The project is the nearest Git root above Neovim’s global working directory,
+or that directory itself outside Git. Changing projects with `:cd` switches
+lists. Only expression text is saved, in order, under
+`stdpath("state")/dapui/watches/`. Restored watches start collapsed.
+
 ### Breakpoints
 
 ![image](https://user-images.githubusercontent.com/24252670/126843577-361645e4-6265-40eb-86dc-d6607512a15e.png)
@@ -132,6 +151,10 @@ Mappings:
 
 - `open`: Jump to the location the breakpoint is set
 - `toggle`: Enable/disable the selected breakpoint
+- `remove`: Delete an enabled or disabled breakpoint
+- `edit`: Choose the condition, hit condition, or log message to edit. On a
+  detail row, edit that field directly. Submit an empty value to clear a field
+  or cancel to keep the current value. Editing preserves the enabled state.
 
 ### REPL
 
@@ -162,8 +185,13 @@ require("dapui").close()
 require("dapui").toggle()
 ```
 
-Each of the functions optionally takes either `"sidebar"` or `"tray"` as an
-argument to only change the specified component.
+To change one layout, pass its 1-based index in your configured `layouts` list.
+For example, the default sidebar is layout 1 and the bottom tray is layout 2.
+
+```lua
+require("dapui").open({ layout = 1 })
+require("dapui").toggle({ layout = 2 })
+```
 
 You can use nvim-dap events to open and close the windows automatically (`:help dap-extensions`)
 

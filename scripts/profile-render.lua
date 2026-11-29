@@ -48,6 +48,7 @@ adapter("variables", function(args)
     variables = { { name = "x", value = tostring(stop), variablesReference = ref == 1 and 2 or 0 } },
   }
 end)
+client.variables = require("dapui.client.variables")(client)
 local stacks = require("dapui.components.threads")(client, function() end)
 local scopes = require("dapui.components.scopes")(client, function() end)
 local stack_buf = vim.api.nvim_create_buf(false, true)
@@ -94,6 +95,10 @@ local function sample(phase)
   )
 end
 print("phase      ST  V   ST(ms)    V(ms)    build   canvas    total")
+-- The setup render above expanded a variable and warmed its first page.
+-- Start measurements at a fresh stop so initial includes both variable requests.
+emit("continued")
+stopped()
 sample("initial")
 sample("redraw")
 emit("continued")

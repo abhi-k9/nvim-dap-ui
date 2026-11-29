@@ -264,13 +264,24 @@ function M.partial(func, ...)
 end
 
 function M.send_to_repl(expression)
-  local repl_win = vim.fn.bufwinid("\\[dap-repl") -- incomplete bracket to allow e.g. '[dap-repl-2]'
-  if repl_win == -1 then
-    M.float_element("repl")
-    repl_win = vim.fn.bufwinid("\\[dap-repl\\]")
-  end
-  api.nvim_set_current_win(repl_win)
-  vim.cmd("normal i" .. expression)
+  nio.run(function()
+    local repl = require("dapui").elements.repl
+    local buf = repl.buffer()
+    local win = vim.fn.bufwinid(buf)
+    if win == -1 then
+      local position = { line = vim.fn.screenrow(), col = vim.fn.screencol() }
+      win =
+        require("dapui.windows").open_float("repl", repl, position, repl.float_defaults()).win_id
+    end
+    api.nvim_set_current_win(win)
+    local row = api.nvim_buf_line_count(buf)
+    local prompt = vim.fn.prompt_getprompt(buf)
+    local line = api.nvim_buf_get_lines(buf, row - 1, row, true)[1]
+    local input = (line == "" and prompt or line) .. expression
+    api.nvim_buf_set_lines(buf, row - 1, row, true, { input })
+    api.nvim_win_set_cursor(win, { row, #input })
+    vim.cmd("startinsert!")
+  end)
 end
 
 function M.send_to_watches(expression)

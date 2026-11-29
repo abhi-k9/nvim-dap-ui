@@ -114,11 +114,14 @@ Default values:
       open = "o",
       remove = "d",
       repl = "r",
-      toggle = "t"
+      toggle = "t",
+      watch = "w"
     },
+    persist_watches = false,
     render = {
       indent = 1,
-      max_value_lines = 100
+      max_value_lines = 100,
+      variable_page_size = 100
     }
   }
 <
@@ -256,6 +259,7 @@ dapui.config                                                      *dapui.config*
 
                                                                   *dapui.Config*
 Fields~
+{persist_watches} `(boolean)` Save watch expressions per project
 {icons} `(dapui.Config.icons)`
 {mappings} `(table<dapui.Action, string|string[]>)` Keys to trigger actions in elements
 {element_mappings} `(table<string, table<dapui.Action, string|string[]>>)` Per-element overrides of global mappings
@@ -322,6 +326,7 @@ Fields~
                                                            *dapui.Config.render*
 Fields~
 {indent} `(integer)` Default indentation size
+{variable_page_size} `(integer)` Children per variable page (0 disables paging)
 {max_type_length?} `(integer)` Maximum number of characters to allow a type
 name to fill before trimming
 {max_value_lines?} `(integer)` Maximum number of lines to allow a value to
@@ -341,7 +346,8 @@ Alias~
 ==============================================================================
 dapui.elements.scopes                                    *dapui.elements.scopes*
 
-Displays the available scopes and variables within them.
+Displays the available scopes and variables within them. Expand the Load more…
+row to display another page of children.
 
 Mappings:
 - `edit`: Edit the value of a variable
@@ -372,7 +378,9 @@ dapui.elements.watches                                  *dapui.elements.watches*
 Allows creation of expressions to watch the value of in the context of the
 current frame.
 This uses a prompt buffer for input. To enter a new expression, just enter
-insert mode and you will see a prompt appear. Press enter to submit
+insert mode and you will see a prompt appear. Press enter to submit.
+Enable persist_watches to save expressions in order per Git root (or global
+working directory outside Git). Restored watches start collapsed.
 
 Mappings:
 
@@ -429,7 +437,9 @@ Lists all breakpoints currently set.
 Mappings:
 - `open`: Jump to the location the breakpoint is set
 - `toggle`: Enable/disable the selected breakpoint
-- `remove`: Remove breakpoint. Only works on enabled breakpoints.
+- `remove`: Delete an enabled or disabled breakpoint.
+- `edit`: Edit a condition, hit condition or log message. Empty input clears
+  the field.
 
 
 ==============================================================================

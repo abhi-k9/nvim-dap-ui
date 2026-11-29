@@ -10,6 +10,7 @@ local types = require("dapui.client.types")
 ---@field listen dapui.DAPEventListenerClient
 ---@field session? dapui.SessionProxy
 ---@field lib dapui.DAPClientLib
+---@field variables table Cache of variable responses for the current stop
 ---@field breakpoints dapui.BreakpointsProxy
 local DAPUIClient = {}
 local next_client_id = 0
@@ -59,6 +60,7 @@ end
 ---@field get fun(): table<integer, dapui.types.DAPBreakpoint[]>
 ---@field get_buf fun(bufnr: integer): dapui.types.DAPBreakpoint[]
 ---@field toggle fun(bufnr: integer, line: integer, args: dapui.client.BreakpointArgs)
+---@field set fun(bufnr: integer, line: integer, args: dapui.client.BreakpointArgs)
 ---@field remove fun(bufnr: integer, line: integer)
 
 ---@return dapui.BreakpointsProxy
@@ -76,10 +78,14 @@ local function create_breakpoints_proxy(breakpoints, session_factory)
     return breakpoints.get()
   end
   proxy.get_buf = function(bufnr)
-    return breakpoints.get(bufnr)
+    return breakpoints.get(bufnr)[bufnr] or {}
   end
   proxy.toggle = function(bufnr, line, args)
     breakpoints.toggle(args, bufnr, line)
+    refresh(bufnr)
+  end
+  proxy.set = function(bufnr, line, args)
+    breakpoints.set(args, bufnr, line)
     refresh(bufnr)
   end
   proxy.remove = function(bufnr, line)
@@ -193,6 +199,7 @@ local function create_client(session_factory, breakpoints)
     end,
   })
 
+  local last_session, proxy
   local client = setmetatable({
     breakpoints = create_breakpoints_proxy(breakpoints, session_factory),
     request = request,
@@ -207,13 +214,15 @@ local function create_client(session_factory, breakpoints)
     __index = function(_, key)
       if key == "session" then
         local session = session_factory()
-        if not session then
-          return nil
+        if session ~= last_session then
+          last_session = session
+          proxy = session and create_session_proxy(session)
         end
-        return create_session_proxy(session)
+        return proxy
       end
     end,
   })
+  client.variables = require("dapui.client.variables")(client)
   client.lib = require("dapui.client.lib")(client)
   return client
 end
