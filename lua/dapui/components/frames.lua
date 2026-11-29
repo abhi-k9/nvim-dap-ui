@@ -11,7 +11,7 @@ return function(client, send_ready)
   return {
     ---@async
     ---@param canvas dapui.Canvas
-    render = function(canvas, thread_id, show_subtle, indent)
+    render = function(canvas, thread_id, show_subtle, indent, fetched_frames)
       if not client.session then
         return
       end
@@ -24,10 +24,14 @@ return function(client, send_ready)
         return
       end
 
-      local frames = threads[thread_id].frames
+      local thread = threads[thread_id]
+      local frames = thread.frames or (thread.stopped and fetched_frames[thread])
       if not frames then
         local success, response = pcall(client.request.stackTrace, { threadId = thread_id })
-        frames = success and response.stackFrames
+        frames = success and response and response.stackFrames
+        if frames and thread.stopped then
+          fetched_frames[thread] = frames
+        end
       end
       if not frames then
         return

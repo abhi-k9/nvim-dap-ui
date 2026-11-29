@@ -7,7 +7,21 @@ return function(client, send_ready)
   ---@type dapui.types.Thread[] | nil
   local _threads = nil
 
+  -- nvim-dap owns the thread table for each session. A new table, frame or
+  -- execution event ends the lifetime of any fallback stackTrace responses.
+  local context
+  local function invalidate()
+    context = nil
+  end
+  client.listen.stopped(invalidate)
+  client.listen.continued(invalidate)
+  client.listen.thread(invalidate)
+  client.listen.invalidated(function()
+    invalidate()
+    send_ready()
+  end)
   client.listen.threads(function(args)
+    invalidate()
     _threads = args.response.threads
   end)
   client.listen.scopes(function()
@@ -16,6 +30,7 @@ return function(client, send_ready)
 
   local on_exit = function()
     _threads = nil
+    invalidate()
     send_ready()
   end
   client.listen.terminated(on_exit)
@@ -34,6 +49,18 @@ return function(client, send_ready)
         return
       end
 
+      local frame, session_threads = session.current_frame, session.threads
+      if not context or context.frame ~= frame or context.threads ~= session_threads then
+        context = { frame = frame, threads = session_threads, frames = {} }
+      end
+      local owner = context
+      local function current()
+        local active = client.session
+        return context == owner
+          and active
+          and active.current_frame == frame
+          and active.threads == session_threads
+      end
       indent = indent or 0
 
       ---@param thread dapui.types.Thread
@@ -46,7 +73,8 @@ return function(client, send_ready)
           canvas,
           thread.id,
           subtle_threads[thread.id] or false,
-          indent + config.render.indent
+          indent + config.render.indent,
+          owner.frames
         )
 
         local last_line = canvas:length()
@@ -59,23 +87,23 @@ return function(client, send_ready)
         end
 
         canvas:write("\n\n")
+        return current()
       end
 
       local stopped_thread_id = session.stopped_thread_id
 
       for _, thread in pairs(threads) do
-        if thread.id == stopped_thread_id then
-          render_thread(thread, "DapUIStoppedThread")
+        if thread.id == stopped_thread_id and not render_thread(thread, "DapUIStoppedThread") then
+          return false
         end
       end
       for _, thread in pairs(threads) do
-        if thread.id ~= stopped_thread_id then
-          render_thread(thread, "DapUIThread")
+        if thread.id ~= stopped_thread_id and not render_thread(thread, "DapUIThread") then
+          return false
         end
       end
 
-      -- canvas:remove_line()
-      -- canvas:remove_line()
+      return true
     end,
   }
 end

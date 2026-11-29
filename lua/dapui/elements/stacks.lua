@@ -24,7 +24,9 @@ return function(client)
   ---@nodoc
   function dapui.elements.stacks.render()
     local canvas = Canvas.new()
-    threads.render(canvas)
+    if threads.render(canvas) == false then
+      return
+    end
     canvas:render_buffer(dapui.elements.stacks.buffer(), config.element_mapping("stacks"))
   end
 
