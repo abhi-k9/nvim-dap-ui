@@ -54,6 +54,8 @@ return function(client, send_ready)
         context = { frame = frame, threads = session_threads, frames = {} }
       end
       local owner = context
+      -- stackTrace can yield. Check ownership after each thread before the
+      -- caller publishes this canvas or we request another thread's frames.
       local function current()
         local active = client.session
         return context == owner

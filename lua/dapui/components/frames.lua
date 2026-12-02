@@ -25,6 +25,8 @@ return function(client, send_ready)
       end
 
       local thread = threads[thread_id]
+      -- Prefer frames supplied by nvim-dap. Keep our fallback on the render
+      -- context so invalidating it never modifies nvim-dap's thread state.
       local frames = thread.frames or (thread.stopped and fetched_frames[thread])
       if not frames then
         local success, response = pcall(client.request.stackTrace, { threadId = thread_id })

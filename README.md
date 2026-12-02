@@ -103,7 +103,9 @@ return the full collection use the full response.
 
 Element ID: `stacks`
 
-Displays the running threads and their stack frames.
+The Stacks pane groups frames by thread and shows the stopped thread first.
+Use `o` on a frame to jump to its source. Press `t` on a thread or one of
+its frames to show or hide frames the adapter marks as subtle.
 
 Mappings:
 
@@ -193,6 +195,10 @@ require("dapui").open({ layout = 1 })
 require("dapui").toggle({ layout = 2 })
 ```
 
+If you wipe the buffer that hosts the debug toolbar (the REPL by default),
+call `dapui.open()` in the same callback to restore it. The plugin rebinds
+the controls to the replacement buffer and preserves the focused editor window.
+
 You can use nvim-dap events to open and close the windows automatically (`:help dap-extensions`)
 
 ```lua
@@ -219,12 +225,12 @@ floating window.
 ![image](https://user-images.githubusercontent.com/24252670/126844102-8789effb-4276-4599-afe6-a074b019c38d.png)
 
 ```lua
-require("dapui").float_element(<element ID>, <optional settings>)
+require("dapui").float_element("scopes", { enter = true })
 ```
 
 If you do not provide an element ID, you will be queried to select one.
 
-The optional settings can included the following keys:
+The optional settings include the following keys:
 
 - `width: number` Width of the window
 - `height: number` Height of the window
@@ -237,22 +243,28 @@ window on open.
 
 ### Evaluate Expression
 
-For a one time expression evaluation, you can call a hover window to show a value
-
-![image](https://user-images.githubusercontent.com/24252670/126844454-691d691c-4550-46fe-89dc-25e1e9681545.png)
+With a debug session paused at a frame, evaluate an expression in a hover window.
 
 ```lua
-require("dapui").eval(<expression>)
+local dapui = require("dapui")
+dapui.eval("total") -- Send this expression to the adapter.
 ```
 
-If an expression is not provided it will use the word under the cursor, or if in
-visual mode, the currently highlighted text.
-You can define a visual mapping like so
+To evaluate text from your source buffer, add this mapping to your configuration:
 
-```vim
-vnoremap <M-k> <Cmd>lua require("dapui").eval()<CR>
+```lua
+vim.keymap.set({ "n", "x" }, "<M-k>", function()
+  require("dapui").eval()
+end, { desc = "Evaluate debugger expression" })
 ```
 
-Call the same function again while the window is open to jump to the eval window.
+In Normal mode the mapping uses the expression under the cursor (`<cexpr>`).
+In characterwise Visual mode (`v`), select in either direction, then press
+`<M-k>`. Evaluation follows Neovim’s `'selection'` setting, keeps whole UTF-8
+characters, and preserves line breaks. The adapter determines which expressions
+its language accepts.
 
-The same mappings as the variables element apply within the hover window.
+Evaluate the same expression again to focus its open hover window. See
+`:help dapui.eval()` for window sizing and the adapter’s evaluation context.
+
+![image](https://user-images.githubusercontent.com/24252670/126844454-691d691c-4550-46fe-89dc-25e1e9681545.png)

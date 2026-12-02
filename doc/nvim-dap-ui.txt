@@ -155,7 +155,7 @@ Parameters~
 
                                                                 *dapui.EvalArgs*
 Fields~
-{context} `(string)` Context to use for evalutate request, defaults to
+{context} `(string)` Context to use for evaluate request, defaults to
 "hover". Hover requests should have no side effects, if you have errors
 with evaluation, try changing context to "repl". See the DAP specification
 for more details.
@@ -166,13 +166,13 @@ for more details.
                                                                   *dapui.eval()*
 `eval`({expr}, {args})
 
-Open a floating window containing the result of evaluting an expression
+Open a floating window containing the result of evaluating an expression
 
 If no fixed dimensions are given, the window will expand to fit the contents
 of the buffer.
 Parameters~
-{expr?} `(string)` Expression to evaluate. If nil, then in normal more the
-current word is used, and in visual mode the currently highlighted text.
+{expr?} `(string)` Expression to evaluate. Defaults to <cexpr> under the cursor.
+In characterwise Visual mode, uses the selected text and honors 'selection'.
 {args?} `(dapui.EvalArgs)`
 
                                                          *dapui.update_render()*
@@ -202,7 +202,8 @@ Fields~
                                                                   *dapui.open()*
 `open`({args})
 
-Open one or all of the window layouts
+Open one or all of the window layouts. After wiping the toolbar buffer,
+call open() directly to restore the controls in the replacement window.
 Parameters~
 {args?} `(dapui.OpenArgs)`
 
@@ -359,7 +360,8 @@ Mappings:
 ==============================================================================
 dapui.elements.stacks                                    *dapui.elements.stacks*
 
-Displays the running threads and their stack frames.
+Lists threads and their frames with the stopped thread first. Select a frame
+and use the open mapping to jump to its source.
 
 Mappings:
 - `open`: Jump to a place within the stack frame.

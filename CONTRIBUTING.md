@@ -49,6 +49,27 @@ Use `NVIM` to select another Neovim executable when checking compatibility:
 NVIM=/path/to/nvim ./scripts/test
 ```
 
+## Profiling redraws
+
+From the repository root, use the same dependencies as the test suite:
+
+```sh
+nvim --headless --noplugin -i NONE -u tests/init.vim -l scripts/profile-render.lua
+```
+
+The fixture models eight stopped threads, one stack already in nvim-dap, and
+an expanded variable. Each simulated adapter request takes 2 ms. Compare
+`initial` (a fresh stop), `redraw` (the same frame and stop), and `step`
+(a continue followed by a new stop). An unchanged redraw can reuse stack
+frames and variable responses. The step exercises cache invalidation.
+
+`ST` and `V` count `stackTrace` and `variables` requests. The next two
+columns measure time spent serving those requests. `build` measures canvas
+construction excluding adapter time. `canvas` measures writing both canvases
+to Neovim buffers, including mappings and highlights. `total` covers the
+whole sample in milliseconds. Compare repeated runs on the same machine
+when evaluating a change. Real adapter latency depends on the debugger.
+
 ## Formatting
 
 Use [StyLua](https://github.com/JohnnyMorganz/StyLua) with the repository's

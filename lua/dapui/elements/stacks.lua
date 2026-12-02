@@ -8,7 +8,8 @@ return function(client)
   ---@class dapui.elements.stacks
   ---@toc_entry Threads and Stack Frames
   ---@text
-  --- Displays the running threads and their stack frames.
+  --- Lists threads and their frames with the stopped thread first. Select a frame
+  --- and use the open mapping to jump to its source.
   ---
   --- Mappings:
   --- - `open`: Jump to a place within the stack frame.

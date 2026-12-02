@@ -199,6 +199,7 @@ function M.get_selection(start, finish)
   local lines = vim.fn.getline(start[2], finish[2])
   local end_col = finish[3] - 1
   if exclusive and #lines > 1 and end_col == 0 then
+    -- An exclusive end at column one omits that line and its preceding newline.
     table.remove(lines)
   else
     local last = lines[#lines]

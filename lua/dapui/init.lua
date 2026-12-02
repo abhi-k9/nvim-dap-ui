@@ -176,7 +176,7 @@ end
 local prev_expr = nil
 
 ---@class dapui.EvalArgs
----@field context string Context to use for evalutate request, defaults to
+---@field context string Context to use for evaluate request, defaults to
 --- "hover". Hover requests should have no side effects, if you have errors
 --- with evaluation, try changing context to "repl". See the DAP specification
 --- for more details.
@@ -184,12 +184,12 @@ local prev_expr = nil
 ---@field height integer Fixed height of window
 ---@field enter boolean Whether or not to enter the window after opening
 
---- Open a floating window containing the result of evaluting an expression
+--- Open a floating window containing the result of evaluating an expression
 ---
 --- If no fixed dimensions are given, the window will expand to fit the contents
 --- of the buffer.
----@param expr? string Expression to evaluate. If nil, then in normal more the
---- current word is used, and in visual mode the currently highlighted text.
+---@param expr? string Expression to evaluate. Defaults to <cexpr> under the cursor.
+--- In characterwise Visual mode, uses the selected text and honors 'selection'.
 ---@param args? dapui.EvalArgs
 function dapui.eval(expr, args)
   nio.run(function()
@@ -289,7 +289,8 @@ end
 ---@field layout? number Index of layout in config
 ---@field reset? boolean Reset windows to original size
 
---- Open one or all of the window layouts
+--- Open one or all of the window layouts. After wiping the toolbar buffer,
+--- call open() directly to restore the controls in the replacement window.
 ---@param args? dapui.OpenArgs
 function dapui.open(args)
   keep_cmdheight(function()
