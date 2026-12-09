@@ -39,6 +39,8 @@ return function(client, send_ready)
         return
       end
 
+      -- Filter the view after fetching so toggling subtle frames can reuse
+      -- the complete stack for this stop.
       if not show_subtle then
         frames = vim.tbl_filter(function(frame)
           return frame.presentationHint ~= "subtle"

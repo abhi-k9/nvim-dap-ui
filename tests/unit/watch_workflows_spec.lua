@@ -9,6 +9,8 @@ describe("watch workflows", function()
   local cwd, dir, client
   before_each(function()
     cwd, dir = vim.fn.getcwd(-1, -1), vim.fn.tempname()
+    -- The marker makes one/src share the root watch file. The sibling two
+    -- exercises the working-directory fallback outside Git.
     vim.fn.mkdir(dir .. "/one/.git", "p")
     vim.fn.mkdir(dir .. "/one/src", "p")
     vim.fn.mkdir(dir .. "/two", "p")

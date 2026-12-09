@@ -7,6 +7,8 @@ good out of the box configuration.
 
 ![preview](https://user-images.githubusercontent.com/24252670/191198389-a1321363-c0f1-4ff1-b663-ab1350d2b393.png)
 
+To work on the plugin, start with the [contributor setup and code walkthrough](CONTRIBUTING.md).
+
 ## Installation
 
 Install this fork (`abhi-k9/nvim-dap-ui`) alongside nvim-dap and nvim-nio.

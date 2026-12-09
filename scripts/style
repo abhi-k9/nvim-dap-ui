@@ -1,3 +1,4 @@
 #!/bin/bash
 
+# Run at the checkout root. CI checks these same directories with --check.
 stylua lua tests

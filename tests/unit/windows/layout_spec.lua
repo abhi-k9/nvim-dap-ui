@@ -17,6 +17,7 @@ describe("checking window layout", function()
       local buf = api.nvim_create_buf(true, true)
       api.nvim_buf_set_name(buf, win_conf.id)
       calls[index] = 0
+      -- Count getter calls to catch resolving a buffer for a split that has closed.
       buffers[index] = function()
         calls[index] = calls[index] + 1
         return buf

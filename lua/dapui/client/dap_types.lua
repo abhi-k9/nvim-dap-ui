@@ -1,3 +1,6 @@
+-- nvim-dap stores editor breakpoints in this form. The breakpoint component
+-- translates these fields to nvim-dap options when restoring a disabled line.
+
 ---nvim-dap internal representation of a breakpoint
 ---@class dapui.types.DAPBreakpoint
 ---@field line integer

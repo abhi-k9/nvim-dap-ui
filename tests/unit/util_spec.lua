@@ -26,6 +26,7 @@ end)
 
 describe("checking format_error", function()
   it("formats variables", function()
+    -- The adapter supplies a format template and its substitutions separately.
     local error = {
       body = {
         error = {

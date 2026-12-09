@@ -655,6 +655,8 @@ H.message = function(msg)
   vim.cmd("echomsg " .. vim.inspect("(mini.doc) " .. msg))
 end
 
+-- This list sets the chapter order in :help nvim-dap-ui. The hooks turn
+-- Lua annotations into Vim help tags, signatures, and a table of contents.
 minidoc.setup({})
 minidoc.generate(
   {

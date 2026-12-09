@@ -23,14 +23,12 @@ Elements can also be displayed temporarily in a floating window.
 
 See `:h dapui.setup()` for configuration options and defaults
 
-It is highly recommended to use neodev.nvim to enable type checking for
-nvim-dap-ui to get type checking, documentation and autocompletion for
-all API functions.
+To see API documentation and completions in LuaLS, include this plugin in
+your lazydev.nvim library.
 
 >lua
-  require("neodev").setup({
-    library = { plugins = { "nvim-dap-ui" }, types = true },
-    ...
+  require("lazydev").setup({
+    library = { "nvim-dap-ui" },
   })
 <
 
@@ -122,7 +120,8 @@ Default values:
       indent = 1,
       max_value_lines = 100,
       variable_page_size = 100
-    }
+    },
+    wrap = false
   }
 <
 Parameters~
@@ -230,7 +229,7 @@ Fields~
 {breakpoints} `(dapui.elements.breakpoints)`
 {repl} `(dapui.elements.repl)`
 {scopes} `(dapui.elements.scopes)`
-{stack} `(dapui.elements.stacks)`
+{stacks} `(dapui.elements.stacks)`
 {watches} `(dapui.elements.watches)`
 {console} `(dapui.elements.console)`
 
@@ -261,6 +260,7 @@ dapui.config                                                      *dapui.config*
                                                                   *dapui.Config*
 Fields~
 {persist_watches} `(boolean)` Save watch expressions per project
+{wrap} `(boolean)` Whether or not to wrap UI text
 {icons} `(dapui.Config.icons)`
 {mappings} `(table<dapui.Action, string|string[]>)` Keys to trigger actions in elements
 {element_mappings} `(table<string, table<dapui.Action, string|string[]>>)` Per-element overrides of global mappings
@@ -268,8 +268,8 @@ Fields~
 than window size
 {force_buffers} `(boolean)` Prevents other buffers being loaded into
 nvim-dap-ui windows
-{layouts} `(dapui.Config.layout[])` Layouts to display elements within.
-Layouts are opened in the order defined
+{layouts} `(dapui.Config.layout[])` Layouts indexed in configuration order.
+Pass the one-based index to open, close, or toggle an individual layout.
 {floating} `(dapui.Config.floating)` Floating window specific options
 {controls} `(dapui.Config.controls)` Controls configuration
 {render} `(dapui.Config.render)` Rendering options which can be updated
@@ -287,15 +287,16 @@ Fields~
 Fields~
 {elements} `(string[]|dapui.Config.layout.element[])` Elements to display
 in this layout
-{size} `(number)` Size of the layout in lines/columns
+{size} `(number)` Width in columns or height in rows. A value between 0
+and 1 uses a fraction of the available editor width or height.
 {position} `("left"|"right"|"top"|"bottom")` Which side of editor to open
 layout on
 
                                                    *dapui.Config.layout.element*
 Fields~
 {id} `(string)` Element ID
-{size} `(number)` Size of the element in lines/columns or as proportion of
-total editor size (0-1)
+{size} `(number)` Fraction of the layout assigned to this element. Use
+fractions that sum to 1 across the layout's elements.
 
                                                          *dapui.Config.floating*
 Fields~
@@ -323,13 +324,14 @@ Fields~
 {step_back} `(string)`
 {run_last} `(string)`
 {terminate} `(string)`
+{disconnect} `(string)`
 
                                                            *dapui.Config.render*
 Fields~
 {indent} `(integer)` Default indentation size
-{variable_page_size} `(integer)` Children per variable page (0 disables paging)
 {max_type_length?} `(integer)` Maximum number of characters to allow a type
 name to fill before trimming
+{variable_page_size} `(integer)` Children per variable page (0 disables paging)
 {max_value_lines?} `(integer)` Maximum number of lines to allow a value to
 fill before trimming
 {sort_variables?} `(fun(a: dapui.types.Variable, b: dapui.types.Variable):boolean)` Sorting function to determine
@@ -347,14 +349,16 @@ Alias~
 ==============================================================================
 dapui.elements.scopes                                    *dapui.elements.scopes*
 
-Displays the available scopes and variables within them. Expand the Load more…
-row to display another page of children.
+Displays the available scopes and variables within them.
+
+Expand the Load more… row to display another page of children.
+Set render.variable_page_size to 0 for a full fetch.
 
 Mappings:
 - `edit`: Edit the value of a variable
 - `expand`: Toggle showing any children of variable.
+- `watch`: Add a variable with an evaluate name to Watches.
 - `repl`: Send variable to REPL
-- `watch`: Send variable to watches
 
 
 ==============================================================================
@@ -381,6 +385,7 @@ Allows creation of expressions to watch the value of in the context of the
 current frame.
 This uses a prompt buffer for input. To enter a new expression, just enter
 insert mode and you will see a prompt appear. Press enter to submit.
+
 Enable persist_watches to save expressions in order per Git root (or global
 working directory outside Git). Restored watches start collapsed.
 
@@ -438,10 +443,10 @@ Lists all breakpoints currently set.
 
 Mappings:
 - `open`: Jump to the location the breakpoint is set
-- `toggle`: Enable/disable the selected breakpoint
-- `remove`: Delete an enabled or disabled breakpoint.
 - `edit`: Edit a condition, hit condition or log message. Empty input clears
   the field.
+- `remove`: Delete an enabled or disabled breakpoint.
+- `toggle`: Enable/disable the selected breakpoint
 
 
 ==============================================================================

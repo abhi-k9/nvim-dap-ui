@@ -71,7 +71,8 @@ function M.setup()
     return hl
   end
 
-  -- Generate *NC variants of the control highlight groups
+  -- NC groups are used for inactive windows. Match the corresponding winbar
+  -- background so moving focus does not leave a patch behind each control.
   if vim.fn.has("nvim-0.8") == 1 then
     local bg = get_highlight("WinBar").bg
     local bgNC = get_highlight("WinBarNC").bg

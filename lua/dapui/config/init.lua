@@ -13,8 +13,8 @@ local dapui = {}
 --- than window size
 ---@field force_buffers boolean Prevents other buffers being loaded into
 --- nvim-dap-ui windows
----@field layouts dapui.Config.layout[] Layouts to display elements within.
---- Layouts are opened in the order defined
+---@field layouts dapui.Config.layout[] Layouts indexed in configuration order.
+--- Pass the one-based index to open, close, or toggle an individual layout.
 ---@field floating dapui.Config.floating Floating window specific options
 ---@field controls dapui.Config.controls Controls configuration
 ---@field render dapui.Config.render Rendering options which can be updated
@@ -30,14 +30,15 @@ local dapui = {}
 ---@class dapui.Config.layout
 ---@field elements string[]|dapui.Config.layout.element[] Elements to display
 --- in this layout
----@field size number Size of the layout in lines/columns
+---@field size number Width in columns or height in rows. A value between 0
+--- and 1 uses a fraction of the available editor width or height.
 ---@field position "left"|"right"|"top"|"bottom" Which side of editor to open
 --- layout on
 
 ---@class dapui.Config.layout.element
 ---@field id string Element ID
----@field size number Size of the element in lines/columns or as proportion of
---- total editor size (0-1)
+---@field size number Fraction of the layout assigned to this element. Use
+--- fractions that sum to 1 across the layout's elements.
 
 ---@class dapui.Config.floating
 ---@field max_height? number Maximum height of floating window (integer or float
@@ -62,6 +63,7 @@ local dapui = {}
 ---@field step_back string
 ---@field run_last string
 ---@field terminate string
+---@field disconnect string
 
 ---@class dapui.Config.render
 ---@field indent integer Default indentation size
@@ -103,7 +105,7 @@ local default_config = {
         -- Provide IDs as strings or tables with "id" and "size" keys
         {
           id = "scopes",
-          size = 0.25, -- Can be float or integer > 1
+          size = 0.25, -- One quarter of the sidebar's available height.
         },
         { id = "breakpoints", size = 0.25 },
         { id = "stacks", size = 0.25 },
@@ -154,6 +156,8 @@ local default_config = {
 
 local user_config = default_config
 
+-- Normalize the string shorthand to the same { id, size } shape used by the
+-- layout code. A bare element receives an equal share of its layout.
 local function fill_elements(area)
   area = vim.deepcopy(area)
   local filled = {}
@@ -240,6 +244,7 @@ function dapui.config.update_render(update)
   user_config.render = validate_render(vim.tbl_deep_extend("keep", update, user_config.render))
 end
 
+-- Override keys per action. An element inherits every unspecified action.
 function dapui.config.element_mapping(element)
   return vim.tbl_extend("keep", user_config.element_mappings[element] or {}, user_config.mappings)
 end

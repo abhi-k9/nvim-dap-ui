@@ -82,6 +82,7 @@ describe("hover element", function()
       hover.set_expression("c")
       nio.sleep(10)
       local keymaps = tests.util.get_mappings(hover.buffer())
+      -- Dispatch expand on row 1 through the installed buffer mapping.
       keymaps["<CR>"](1)
       nio.sleep(10)
 

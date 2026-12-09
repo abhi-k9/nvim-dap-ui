@@ -53,6 +53,8 @@ describe("reopening controls after a wipe", function()
     ui.open()
     local replacement, win, id = toolbar()
     assert.Not.equal(old, replacement)
+    -- Wiping the buffer can replace its split. Substitute only that window ID
+    -- in the saved tree so the comparison still catches reordered siblings.
     replace_leaf(layout, win)
     assert.same(layout, vim.fn.winlayout())
     drain()

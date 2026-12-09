@@ -29,6 +29,7 @@ describe("control panel", function()
   end
 
   before_each(function()
+    -- The module remembers its active buffer. Give each case a fresh binding.
     package.loaded["dapui.controls"] = nil
     controls = require("dapui.controls")
     config.setup({})

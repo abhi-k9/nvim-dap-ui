@@ -12,6 +12,8 @@ if [[ -n ${1:-} && ! -f $1 ]]; then
   exit 2
 fi
 
+# Stream diagnostics to the terminal and keep a copy for the Plenary summary
+# check below. pipefail preserves a nonzero Neovim status through tee.
 test_output=$(mktemp) || exit 1
 trap 'rm -f -- "$test_output"' EXIT
 status=0

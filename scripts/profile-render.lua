@@ -80,6 +80,8 @@ local function sample(phase)
   stack_canvas:render_buffer(stack_buf, config.element_mapping("stacks"))
   scope_canvas:render_buffer(scope_buf, config.element_mapping("scopes"))
   local finish = now()
+  -- Both adapter calls occur during canvas construction. Subtract their timed
+  -- round trips to isolate the cost of building rows, then time the buffer writes.
   local stack, vars = elapsed.stackTrace or 0, elapsed.variables or 0
   print(
     ("%-10s %2d %2d %8.3f %8.3f %8.3f %8.3f %8.3f"):format(

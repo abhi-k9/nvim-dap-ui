@@ -17,6 +17,8 @@ return function(client)
         return
       end
 
+      -- A positive reference identifies source the adapter can supply, such as
+      -- generated code with no corresponding file in the workspace.
       if (source.sourceReference or 0) > 0 then
         local buf = nio.api.nvim_create_buf(false, true)
         local response = client.request.source({ sourceReference = source.sourceReference })
@@ -55,6 +57,8 @@ return function(client)
   ---@param variable dapui.types.Variable
   function client_lib.set_variable(container_ref, variable, value)
     local ok, err = pcall(function()
+      -- setExpression takes an evaluable name in a frame. setVariable addresses
+      -- a child by its display name and its parent's variablesReference.
       if client.session.capabilities.supportsSetExpression and variable.evaluateName then
         local frame_id = client.session.current_frame and client.session.current_frame.id
         client.request.setExpression({

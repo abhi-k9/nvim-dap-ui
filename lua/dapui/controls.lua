@@ -3,6 +3,8 @@ local config = require("dapui.config")
 
 local M = {}
 
+-- The toolbar is window-local, but its element buffer can move to a new split.
+-- Track the buffer across opens and look up its visible window on each refresh.
 local active_buffer
 M.refresh_control_panel = function() end
 
@@ -78,6 +80,8 @@ function M.enable_controls(element)
   })
 end
 
+-- Neovim resolves winbar click handlers through v:lua. Look up the active
+-- session at click time since focus can switch after the winbar was drawn.
 _G._dapui = {
   play = function()
     local session = dap.session()

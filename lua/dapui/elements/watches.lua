@@ -11,7 +11,7 @@ return function(client)
   --- Allows creation of expressions to watch the value of in the context of the
   --- current frame.
   --- This uses a prompt buffer for input. To enter a new expression, just enter
-  --- insert mode and you will see a prompt appear. Press enter to submit
+  --- insert mode and you will see a prompt appear. Press enter to submit.
   ---
   --- Enable persist_watches to save expressions in order per Git root (or global
   --- working directory outside Git). Restored watches start collapsed.
@@ -30,6 +30,8 @@ return function(client)
     dapui.elements.watches.render()
   end)
 
+  -- Recreate the group even when persistence is disabled so setup removes a
+  -- DirChanged handler installed by an earlier configuration.
   local group = vim.api.nvim_create_augroup("DapUIWatchProject", { clear = true })
   if config.persist_watches then
     vim.api.nvim_create_autocmd(

@@ -14,6 +14,8 @@ function M.stop_render_tasks()
   render_tasks = {}
 end
 
+-- Each element gets one worker. Multiple requests to redraw set the same event,
+-- including requests received while an adapter call has suspended the worker.
 ---@return function
 function M.create_render_loop(render)
   local render_event = nio.control.event()
@@ -45,6 +47,8 @@ function M.get_current_expr()
   return nio.fn.expand("<cexpr>")
 end
 
+-- Return a getter so layouts and renderers share a buffer and can reacquire
+-- it after :bwipeout. Named buffers may already exist when setup runs again.
 function M.create_buffer(name, options)
   local buf
   return function()
@@ -278,6 +282,8 @@ function M.send_to_repl(expression)
     local row = api.nvim_buf_line_count(buf)
     local prompt = vim.fn.prompt_getprompt(buf)
     local line = api.nvim_buf_get_lines(buf, row - 1, row, true)[1]
+    -- Append to the editable prompt so the user can complete the expression
+    -- before submitting it to the debugger.
     local input = (line == "" and prompt or line) .. expression
     api.nvim_buf_set_lines(buf, row - 1, row, true, { input })
     api.nvim_win_set_cursor(win, { row, #input })
@@ -326,8 +332,7 @@ function M.format_value(value_start, value)
   local formatted = {}
   local max_lines = config.render.max_value_lines
   local i = 0
-  --- Use gsplit instead of split because adapters can returns very long values
-  --- and we want to avoid creating thousands of substrings that we won't use.
+  -- Split lazily so a truncated adapter value only allocates the displayed lines.
   for line in vim.gsplit(value, "\n") do
     i = i + 1
 

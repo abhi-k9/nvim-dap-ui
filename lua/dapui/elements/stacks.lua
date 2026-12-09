@@ -25,6 +25,8 @@ return function(client)
   ---@nodoc
   function dapui.elements.stacks.render()
     local canvas = Canvas.new()
+    -- A stackTrace reply can arrive after a frame change. The component signals
+    -- this with false so an obsolete render never replaces the visible stack.
     if threads.render(canvas) == false then
       return
     end

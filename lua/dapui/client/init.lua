@@ -10,7 +10,8 @@ local types = require("dapui.client.types")
 ---@field listen dapui.DAPEventListenerClient
 ---@field session? dapui.SessionProxy
 ---@field lib dapui.DAPClientLib
----@field variables table Cache of variable responses for the current stop
+---@field variables dapui.VariableStore Cache of variable responses for the current stop
+---@field shutdown fun() Remove the nvim-dap listeners registered by this client
 ---@field breakpoints dapui.BreakpointsProxy
 local DAPUIClient = {}
 local next_client_id = 0
@@ -22,6 +23,8 @@ local next_client_id = 0
 ---@field capabilities dapui.types.Capabilities
 ---@field threads table<integer, dapui.types.Thread>
 
+-- Expose the session fields used by UI components. Method lookups below bind
+-- the original session as self so callers can use client.session._frame_set(frame).
 local proxied_session_keys = {}
 for _, key in ipairs({
   "current_frame",
@@ -51,7 +54,7 @@ local function create_session_proxy(session)
   })
 end
 
----@class dapui.client.BreakpointArgs{
+---@class dapui.client.BreakpointArgs
 ---@field condition? string
 ---@field hit_condition? string
 ---@field log_message? string
@@ -66,6 +69,8 @@ end
 ---@return dapui.BreakpointsProxy
 local function create_breakpoints_proxy(breakpoints, session_factory)
   local proxy = {}
+  -- The breakpoint module updates editor state. An active adapter also needs
+  -- the resulting set for this buffer after each edit.
   local function refresh(bufnr)
     local bps = breakpoints.get(bufnr)
     local session = session_factory()
@@ -116,6 +121,8 @@ end
 ---@return dapui.DAPClient
 local function create_client(session_factory, breakpoints)
   breakpoints = breakpoints or require("dap.breakpoints")
+  -- Sequence numbers restart in each session. Mark requests from this client
+  -- so rendering in response to a debugger update cannot trigger itself again.
   local request_seqs = setmetatable({}, { __mode = "k" })
   local async_request = nio.wrap(function(command, args, cb)
     local session = session_factory()
@@ -171,6 +178,8 @@ local function create_client(session_factory, breakpoints)
         end
         local listener_id = listener_prefix .. tostring(listener_count)
         listener_count = listener_count + 1
+        -- nvim-dap prefixes event listener keys with event_ and uses the bare
+        -- command for responses. The generated request table identifies commands.
         local is_event = not types.request[event]
         local key = is_event and "event_" .. event or event
         listener_ids[#listener_ids + 1] = { key, listener_id }
@@ -214,6 +223,7 @@ local function create_client(session_factory, breakpoints)
     __index = function(_, key)
       if key == "session" then
         local session = session_factory()
+        -- Cache the proxy by identity so renderers can detect a session switch.
         if session ~= last_session then
           last_session = session
           proxy = session and create_session_proxy(session)

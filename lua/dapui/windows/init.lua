@@ -13,6 +13,8 @@ M.layouts = {}
 
 local registered_elements = {}
 
+-- A horizontal tray has one shared height and divides its width among panes.
+-- A vertical sidebar swaps those axes. Both supply the same WindowLayout operations.
 local function horizontal_layout(height, position, win_configs, buffers)
   local open_cmd = position == "top" and "topleft" or "botright"
 
@@ -79,7 +81,8 @@ local function force_buffers(keep_current)
   end
 end
 
----@param element_buffers table<string, integer>
+-- Resolve buffers lazily. A layout can reference an element registered after setup.
+---@param element_buffers table<string, fun(): integer>
 function M.setup(element_buffers)
   local dummy_buf = util.create_buffer("", {})
   for _, layout in ipairs(M.layouts) do
@@ -194,6 +197,8 @@ function M.close_float(element_name)
   end
   local win = float_windows[element_name]
   local closed = win:close(false)
+  -- A focused float can stay open for interaction. Retry dismissal when the
+  -- user changes windows or closes it through Neovim.
   if not closed then
     local close_cmd = "lua require('dapui.windows').close_float('" .. element_name .. "')"
     vim.cmd("au WinEnter * ++once " .. close_cmd)

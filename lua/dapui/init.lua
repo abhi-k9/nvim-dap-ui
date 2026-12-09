@@ -13,14 +13,12 @@
 ---
 --- See `:h dapui.setup()` for configuration options and defaults
 ---
---- It is highly recommended to use neodev.nvim to enable type checking for
---- nvim-dap-ui to get type checking, documentation and autocompletion for
---- all API functions.
+--- To see API documentation and completions in LuaLS, include this plugin in
+--- your lazydev.nvim library.
 ---
 --- ```lua
----   require("neodev").setup({
----     library = { plugins = { "nvim-dap-ui" }, types = true },
----     ...
+---   require("lazydev").setup({
+---     library = { "nvim-dap-ui" },
 ---   })
 --- ```
 ---
@@ -55,6 +53,7 @@ local controls = require("dapui.controls")
 local elements = {}
 
 ---@type dapui.DAPClient?
+---@nodoc
 local client
 
 local open_float = nil
@@ -115,6 +114,8 @@ function dapui.setup(user_config)
     elements[module] = elem
   end
 
+  -- A user can wipe an element buffer between opens. Give layouts the getters
+  -- so the next open can resolve the replacement buffer.
   local element_buffers = {}
   for name, elem in pairs(elements) do
     element_buffers[name] = elem.buffer
@@ -303,6 +304,8 @@ function dapui.open(args)
     for _, win_layout in ipairs(windows.layouts) do
       win_layout:update_sizes()
     end
+    -- Splitting against the editor edge depends on creation order. Move earlier
+    -- layouts out of the way, then reopen them around the requested layout.
     local closed = {}
     if layout then
       for i = 1, (layout and layout - 1) or #windows.layouts, 1 do
@@ -394,7 +397,7 @@ end
 ---@field breakpoints dapui.elements.breakpoints
 ---@field repl dapui.elements.repl
 ---@field scopes dapui.elements.scopes
----@field stack dapui.elements.stacks
+---@field stacks dapui.elements.stacks
 ---@field watches dapui.elements.watches
 ---@field console dapui.elements.console
 dapui.elements = setmetatable({}, {

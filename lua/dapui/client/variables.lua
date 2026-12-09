@@ -1,10 +1,21 @@
 -- DAP variable references are meaningful only in the suspended session that
--- issued them. Keep responses and page offsets inside that lifetime.
+-- issued them. Renderers keep the context table as an identity token across
+-- requests. Continuing execution invalidates it even if the next frame has the same ID.
+---@class dapui.VariableContext
+---@field session? dapui.SessionProxy
+---@field frame? dapui.types.StackFrame
+---@field responses table<integer, table<string, dapui.types.Variable[]>> Pages grouped by DAP reference
+
+---@param client dapui.DAPClient
+---@return dapui.VariableStore
 return function(client)
+  ---@type dapui.VariableContext?
   local active
   local redraw = {}
+  ---@class dapui.VariableStore
   local store = {}
 
+  ---@return dapui.VariableContext
   function store.context()
     local session = client.session
     local frame = session and session.current_frame
@@ -25,6 +36,7 @@ return function(client)
     end
   end
 
+  ---@param callback fun() Request a redraw after cached values change
   function store.on_refresh(callback)
     redraw[#redraw + 1] = callback
   end
@@ -55,6 +67,12 @@ return function(client)
 
   -- Some adapters reject ranges or ignore them and return the entire list.
   -- Remember that outcome for this reference to avoid retrying every redraw.
+  ---@param context dapui.VariableContext
+  ---@param ref integer DAP variablesReference for the parent
+  ---@param start? integer Zero-based offset of the first child
+  ---@param count? integer Requested page length
+  ---@return dapui.types.Variable[]? children Absent for a stale context or failed full request
+  ---@return boolean? full True when children contains the whole collection
   function store.read(context, ref, start, count)
     if context ~= store.context() then
       return

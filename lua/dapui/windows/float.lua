@@ -20,6 +20,8 @@ local function create_opts(content_width, content_height, position, title)
   if 0 < max_width and max_width < 1 then
     max_width = math.floor(vim.o.columns * max_width)
   end
+  -- Reserve space for the border and shift the float back onto the editor
+  -- when opening near its bottom or right edge.
   local height = math.min(content_height, max_height - 2)
   local width = math.min(content_width, max_width - 2)
 

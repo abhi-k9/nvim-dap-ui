@@ -29,6 +29,8 @@ describe("scopes element", function()
             },
           },
         }),
+        -- References 1 and 2 hold the top-level scopes. Reference 3 belongs
+        -- to Locals.b and is requested when that row is expanded.
         variables = mocks.variables({
           variables = {
             [1] = {

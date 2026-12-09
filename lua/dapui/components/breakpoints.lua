@@ -4,6 +4,8 @@ local util = require("dapui.util")
 
 ---@param client dapui.DAPClient
 return function(client, send_ready)
+  -- Disabling a breakpoint removes it from nvim-dap. Keep its fields by buffer
+  -- and line so it stays visible and can be restored with the same condition.
   local _disabled_breakpoints = {}
 
   for _, event in ipairs({
@@ -85,6 +87,8 @@ return function(client, send_ready)
       if value == nil then
         return
       end
+      -- The prompt may stay open across a toggle or removal. Apply the edit
+      -- to the breakpoint currently at this location if it still exists.
       local target, enabled = current()
       if not target then
         return
@@ -102,6 +106,7 @@ return function(client, send_ready)
     for buf, disabled in pairs(_disabled_breakpoints) do
       if nio.api.nvim_buf_is_valid(buf) then
         local points = merged[buf] or {}
+        -- An enabled breakpoint added at the same line supersedes our saved copy.
         for _, bp in ipairs(points) do
           forget(buf, bp.line)
         end

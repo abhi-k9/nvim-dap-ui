@@ -10,7 +10,7 @@ local Hover = {}
 
 ---@param client dapui.DAPClient
 return function(client, send_ready)
-  ---@return Hover
+  ---@type string?
   local expression
   local expr_context = "hover"
   local expanded = false
@@ -44,6 +44,8 @@ return function(client, send_ready)
         { expression = expression, context = expr_context, frameId = frame.id }
       )
 
+      -- Evaluation may finish after a step or a second hover request. Let the
+      -- current render supply the text and the actions bound to it.
       if context ~= client.variables.context() or requested ~= expression then
         canvas.valid = false
         return
