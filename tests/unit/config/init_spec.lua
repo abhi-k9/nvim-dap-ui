@@ -16,6 +16,7 @@ describe("checking setup function", function()
     assert.equal(config.icons.expanded, "X")
   end)
 
+  -- Renderers consume a list of keys even when the user configures a single key.
   it("fills mappings", function()
     config.setup({ mappings = { edit = "e" } })
     assert.same({ "e" }, config.mappings.edit)

@@ -17,7 +17,8 @@ return function(client, send_ready)
   client.listen.scopes(function(args)
     if args.response then
       _scopes = args.response.scopes
-      -- when new scopes are parsed, automatically disable the scopes that are too expensive to render
+      -- Adapters can mark scopes expensive (for example, a globals table).
+      -- Leave fetching their children to the user's expand action.
       for _, scope in ipairs(_scopes) do
         if scope.expensive then
           closed_scopes[scope.name] = true
@@ -37,7 +38,7 @@ return function(client, send_ready)
   return {
     ---@param canvas dapui.Canvas
     render = function(canvas)
-      -- In case scopes are wiped during render
+      -- Fetching children can yield while an exit listener clears _scopes.
       local scopes = _scopes
       if not scopes then
         return
@@ -55,7 +56,7 @@ return function(client, send_ready)
           { ":\n" },
         })
 
-        -- only render expanded scopes to save resources
+        -- Rendering children issues a variables request on a cache miss.
         if not closed_scopes[scope.name] then
           render_vars.render(canvas, scope.name, scope, config.render.indent)
         end

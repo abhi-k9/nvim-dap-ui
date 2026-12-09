@@ -115,6 +115,8 @@ function M.show()
     end)
   end
 
+  -- The hover starts at orig_col in the source. Clip overlapping highlights
+  -- and translate their byte columns to the hover's single line.
   for _, mark in ipairs(extmarks) do
     local _, _, col, details = unpack(mark)
     if not details.end_col or details.end_col > orig_col then

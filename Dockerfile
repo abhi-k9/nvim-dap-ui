@@ -13,6 +13,8 @@ RUN git clone --depth 1 https://github.com/tjdevries/tree-sitter-lua
 WORKDIR tree-sitter-lua
 RUN make dist
 
+# Run the help generator from the checkout mounted at /app so its relative Lua
+# source paths and the generated doc/ file refer to the contributor's tree.
 RUN mkdir /app
 WORKDIR /app
 

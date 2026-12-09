@@ -31,6 +31,8 @@ describe("evaluating a characterwise Visual selection", function()
     dap.session = original_session
   end)
 
+  -- nvim_win_set_cursor takes a one-based row and a zero-based byte column.
+  -- Each pair of endpoints is exercised in both Visual selection directions.
   local cases = {
     { "ASCII", { "xabc!" }, { 1, 1 }, { 1, 3 }, inclusive = "abc", exclusive = "ab" },
     {

@@ -119,6 +119,8 @@ describe("floating windows", function()
     win:listen("close", function(event)
       events[#events + 1] = event
     end)
+    -- on_lines runs under textlock. Closing here exercises Neovim's real
+    -- failure path before the test retries outside the callback.
     api.nvim_buf_attach(buffer, false, {
       on_lines = function()
         closed = win:close(true)

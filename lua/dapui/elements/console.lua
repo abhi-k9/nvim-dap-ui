@@ -48,6 +48,8 @@ return function()
     return console_buf
   end
 
+  -- nvim-dap calls this hook to place the debuggee's integrated terminal in
+  -- our buffer. Terminal output drives updates directly.
   dap.defaults.fallback.terminal_win_cmd = get_buf
 
   function dapui.elements.console.render() end

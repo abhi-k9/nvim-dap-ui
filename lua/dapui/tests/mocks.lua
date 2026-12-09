@@ -95,6 +95,8 @@ end
 function M.client(args)
   args = args or { requests = {} }
   local session
+  -- Supply an in-memory session behind the real client wrapper. Request handlers
+  -- return fixture bodies, and the before/after listeners drive element updates.
   session = {
     seq = 0,
     capabilities = args.capabilities or {},

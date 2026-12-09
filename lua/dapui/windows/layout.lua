@@ -73,8 +73,8 @@ function WindowLayout:force_buffers(keep_current)
     local bufnr = valid and self.buffers[i]()
     if valid and curbuf ~= bufnr then
       if api.nvim_buf_is_loaded(bufnr) and api.nvim_buf_is_valid(bufnr) then
-        -- pcall necessary to avoid erroring with `mark not set` although no mark are set
-        -- this avoid other issues
+        -- A buffer switch during a window autocmd can raise E20 (mark not set).
+        -- Continue restoring the remaining panes if Neovim rejects this switch.
         pcall(api.nvim_win_set_buf, win, bufnr)
       end
       if keep_current and curwin == win then
@@ -112,7 +112,8 @@ function WindowLayout:resize(opts)
     return
   end
 
-  -- Detecting whether self.area_state.size is a float or int
+  -- A fractional area size uses the editor dimensions on this open or reset.
+  -- update_sizes records the resulting width or height for subsequent opens.
   if self.area_state.size < 1 then
     if self.layout_type == "vertical" then
       local left = 1

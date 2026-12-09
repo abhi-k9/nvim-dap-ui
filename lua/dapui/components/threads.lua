@@ -81,6 +81,7 @@ return function(client, send_ready)
 
         local last_line = canvas:length()
 
+        -- Toggling on any frame row changes the filter for its owning thread.
         for line = first_line, last_line, 1 do
           canvas:add_mapping("toggle", function()
             subtle_threads[thread.id] = not subtle_threads[thread.id]

@@ -12,6 +12,8 @@ return function(client)
     dapui.elements.hover.render()
   end)
 
+  -- dapui.eval() supplies the expression here. The component retains it while
+  -- expanding children or editing the expression triggers further renders.
   local hover = require("dapui.components.hover")(client, send_ready)
 
   ---@nodoc

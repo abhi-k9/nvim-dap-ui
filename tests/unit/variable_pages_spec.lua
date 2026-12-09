@@ -10,6 +10,8 @@ describe("variable pages and cache", function()
     renderer.render(canvas, "array", parent, 0)
     return canvas
   end
+  -- DAP offsets start at zero. Use one-based names in the fixture so the first
+  -- row of the next page reveals a repeated or skipped item.
   local function variables(args)
     local list = {}
     for i = (args.start or 0) + 1, (args.start or 0) + (args.count or 3) do

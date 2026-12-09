@@ -6,11 +6,13 @@ local util = require("dapui.util")
 local config = require("dapui.config")
 M.namespace = api.nvim_create_namespace("dapui")
 
+-- Components compose a redraw in memory. Only render_buffer writes it to the
+-- target buffer, so a component can discard stale async results by clearing valid.
 ---@class dapui.Canvas
----@field lines table
----@field matches table
----@field mappings table
----@field prompt table
+---@field lines string[] Buffer text in display order
+---@field matches table[] Highlight groups and spans accumulated by write()
+---@field mappings table<dapui.Action, table<integer, function[]>> Callbacks by action and one-based row
+---@field prompt? table Input prompt to install after writing the rows
 ---@field valid boolean
 ---@field expand_lines boolean
 local Canvas = {}
@@ -61,6 +63,8 @@ function Canvas:write(text, opts)
     local cur_line = self.lines[#self.lines]
     self.lines[#self.lines] = cur_line .. line
     if opts.group and #line > 0 then
+      -- Store a one-based row and byte column plus a byte length. render_buffer
+      -- converts this span to Neovim's zero-based, end-exclusive extmark range.
       self.matches[#self.matches + 1] = { opts.group, { #self.lines, #cur_line + 1, #line } }
     end
     if i < #lines then
@@ -137,6 +141,8 @@ function Canvas:render_buffer(buffer, action_keys)
     return false
   end
 
+  -- Bind each action once per key. The cursor row selects the callbacks for
+  -- the item currently drawn there, including after a tree expands or folds.
   for action, line_callbacks in pairs(self.mappings) do
     util.apply_mapping(action_keys[action], function(line)
       line = line or vim.fn.line(".")

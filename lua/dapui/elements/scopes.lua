@@ -20,6 +20,8 @@ return function(client)
   --- - `repl`: Send variable to REPL
   dapui.elements.scopes = {}
 
+  -- The component signals this loop when scope data arrives or a row is
+  -- expanded. Build a fresh canvas so row mappings follow the visible tree.
   local send_ready = util.create_render_loop(function()
     dapui.elements.scopes.render()
   end)

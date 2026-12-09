@@ -91,6 +91,8 @@ describe("stackTrace fallback requests", function()
     stacks.render()
     local current = lines()
     assert.truthy(current[2]:find("response 1", 1, true))
+    -- A late reply must leave the newer buffer untouched. changedtick also
+    -- catches a redundant write that happens to produce the same text.
     local tick = vim.api.nvim_buf_get_changedtick(buf)
     reply(nil, { stackFrames = { { id = 1, name = "obsolete" } } })
     pending.wait()

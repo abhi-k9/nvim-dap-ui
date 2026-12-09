@@ -1,5 +1,8 @@
 #!/usr/bin/env python3.10
 
+# Generate lua/dapui/client/types.lua on stdout from the DAP JSON schema.
+# The Lua client uses the generated request names to classify listener callbacks.
+
 import importlib.machinery
 import importlib.util
 import inspect as i
@@ -173,6 +176,8 @@ class DAPTypesGenerator:
         lines = []
         t_name = class_name or self.type_name(t)
         if self.is_model(t) and t_name not in self.known_types:
+            # Mark the model before descending into fields. DAP models can refer
+            # back to themselves or share a nested type with another request.
             self.known_types.add(t_name)
             for field in t.__fields__.values():
                 if field_sub_classes := self.create_class(field.outer_type_):
@@ -319,6 +324,8 @@ local DAPUIEventListenerClient = {}
         output = f"--- Generated on {datetime.utcnow()}\n"
         output += self.PREFIX
 
+        # Resolve forward references after the whole schema is available so fields
+        # declared before their target types can be inspected like other models.
         member_names = dict(i.getmembers(self.models))
         for _, member in i.getmembers(self.models, self.is_model):
             member.update_forward_refs(**member_names)

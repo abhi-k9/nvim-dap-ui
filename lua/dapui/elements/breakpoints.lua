@@ -14,7 +14,8 @@ return function(client)
   ---
   --- Mappings:
   --- - `open`: Jump to the location the breakpoint is set
-  --- - `edit`: Edit a condition, hit condition or log message. Empty input clears the field.
+  --- - `edit`: Edit a condition, hit condition or log message. Empty input clears
+  ---   the field.
   --- - `remove`: Delete an enabled or disabled breakpoint.
   --- - `toggle`: Enable/disable the selected breakpoint
   dapui.elements.breakpoints = {
@@ -25,6 +26,7 @@ return function(client)
     dapui.elements.breakpoints.render()
   end)
 
+  -- Keep the component across redraws so disabled breakpoints survive a new canvas.
   local breakpoints = require("dapui.components.breakpoints")(client, send_ready)
 
   ---@nodoc

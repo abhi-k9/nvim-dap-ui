@@ -1,3 +1,5 @@
+-- This init uses local development paths for interactive work. scripts/test
+-- and its Plenary child processes load tests/init.vim.
 local lazypath = vim.fn.stdpath("data") .. "/lazy"
 vim.notify = print
 vim.opt.rtp:append(".")

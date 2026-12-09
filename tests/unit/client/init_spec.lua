@@ -8,6 +8,8 @@ local function emit(phase, session, seq, body)
   end
 end
 
+-- Queue replies by sequence so a spec can deliver them out of order while
+-- preserving nvim-dap's before-listener, callback, after-listener ordering.
 local function session()
   local result = { seq = 1, pending = {} }
   function result:request(command, args, callback)

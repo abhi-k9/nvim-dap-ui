@@ -6,6 +6,8 @@ local nio = require("nio")
 ---@param client dapui.DAPClient
 ---@param send_ready function
 return function(client, send_ready)
+  -- Expansion and value highlighting follow a displayed path across stops.
+  -- Page limits and pending edits belong to the current frame's references.
   local expanded_children = {}
   local page_context
   local limits = {}
@@ -34,6 +36,7 @@ return function(client, send_ready)
     local ref = parent.variablesReference
     local total = (parent.indexedVariables or 0) + (parent.namedVariables or 0)
     if parent.indexedVariables == nil and parent.namedVariables == nil then
+      -- Some adapters omit both counts. A short page then signals the end.
       total = math.huge
     end
     if page_size <= 0 or total <= page_size then
@@ -85,6 +88,7 @@ return function(client, send_ready)
       return
     end
     if config.render.sort_variables then
+      -- Preserve adapter order in the shared cache for subsequent page reads.
       variables = vim.list_slice(variables)
       table.sort(variables, config.render.sort_variables)
     end

@@ -12,8 +12,9 @@ return function()
 
   ---@nodoc
   local function get_buffer()
-    -- TODO: All of this is a hack because of an error with indentline when buffer
-    -- is opened in a window so have to manually find the window that was opened.
+    -- dap.repl.open() initializes the prompt and may create a split. Keep the
+    -- buffer for our layout and close only a window created by that call.
+    -- Comparing window IDs avoids depending on focus with indentline installed.
     local all_wins = nio.api.nvim_list_wins()
     local open_wins = {}
     for _, win in pairs(all_wins) do

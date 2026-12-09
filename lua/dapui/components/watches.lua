@@ -37,6 +37,8 @@ return function(client, send_ready)
     if not store then
       return
     end
+    -- Use the global cwd so switching windows with their own :lcd keeps the
+    -- same project watch list.
     local current = vim.fn.getcwd(-1, -1)
     if current == cwd then
       return
@@ -133,6 +135,8 @@ return function(client, send_ready)
         else
           success, evaluated = false, { message = "No active session" }
         end
+        -- evaluate can yield while the frame changes or the watch is removed.
+        -- Discard the canvas before it installs mappings for the old row.
         if context ~= client.variables.context() or watch ~= watches[i] then
           canvas.valid = false
           return

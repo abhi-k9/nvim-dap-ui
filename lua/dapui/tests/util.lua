@@ -3,6 +3,8 @@ local namespace = require("dapui.render.canvas").namespace
 
 local M = {}
 
+-- Drop Neovim-assigned extmark IDs. Specs compare the highlight group and its
+-- zero-based byte range with the text the element wrote.
 function M.get_highlights(bufnr)
   local formatted = {}
   local extmarks = nio.api.nvim_buf_get_extmarks(bufnr, namespace, 0, -1, { details = true })

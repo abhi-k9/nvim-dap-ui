@@ -40,6 +40,8 @@ describe("breakpoints element", function()
         },
       },
     })
+    -- Breakpoints belong to source buffers. Populate those first so the pane
+    -- can show and navigate the same lines the debugger would mark.
     for path, data in pairs(init_bps) do
       local path_buf = vim.api.nvim_create_buf(true, true)
       nio.api.nvim_buf_set_name(path_buf, path)

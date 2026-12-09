@@ -5,6 +5,7 @@ local M = {}
 function M.path(cwd)
   local marker = vim.fs.find(".git", { path = cwd, upward = true })[1]
   local root = marker and vim.fs.dirname(marker) or cwd
+  -- Canonicalize symlinks before deriving a filename so both paths share watches.
   local key = vim.fn.sha256(uv.fs_realpath(root) or root)
   return vim.fn.stdpath("state") .. "/dapui/watches/" .. key .. ".json"
 end
@@ -27,6 +28,8 @@ function M.load(path)
     return result
   end
   util.notify("Cannot load watches from " .. path .. ": " .. tostring(result), vim.log.levels.WARN)
+  -- The caller can still display an empty list. The flag keeps edits from
+  -- overwriting a file that failed to load.
   return {}, false
 end
 
@@ -38,6 +41,7 @@ function M.save(path, watches)
   local temp
   local ok, err = pcall(function()
     vim.fn.mkdir(vim.fs.dirname(path), "p", 448)
+    -- Write beside the destination so rename can publish a complete JSON file atomically.
     local fd, name = uv.fs_mkstemp(path .. ".XXXXXX")
     assert(fd, name)
     temp = name

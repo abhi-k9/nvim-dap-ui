@@ -17,6 +17,8 @@ local ok, err = xpcall(function()
     -- Run in this process so individual tests use the same init as the suite.
     require("plenary.busted").run(test_file)
   else
+    -- Plenary starts a child Neovim per spec. Pass the init explicitly so each
+    -- child sees this checkout and the same plugin dependencies as the parent.
     require("plenary.test_harness").test_directory("tests/", { minimal_init = "tests/init.vim" })
   end
 end, debug.traceback)
