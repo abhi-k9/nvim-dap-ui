@@ -127,7 +127,7 @@ end)
   it("preserves a failing process status and its standard error", function()
     local path = fixture("unused.lua", "")
     local nvim = fixture("fake-nvim", "#!/bin/sh\necho 'fixture process error' >&2\nexit 7")
-    assert.True(vim.loop.fs_chmod(nvim, 493)) -- 0755
+    assert.True(vim.uv.fs_chmod(nvim, 493)) -- 0755
     local status, output = run(path, { NVIM = nvim })
     assert.equal(7, status)
     assert.Truthy(output:find("fixture process error", 1, true))
@@ -137,7 +137,7 @@ end)
     local path = fixture("unused.lua", "")
     local nvim =
       fixture("fake-nvim", "#!/bin/sh\nprintf '\\033[31mErrors : \\033[0m\\t1\\n'\nexit 0")
-    assert.True(vim.loop.fs_chmod(nvim, 493)) -- 0755
+    assert.True(vim.uv.fs_chmod(nvim, 493)) -- 0755
     local status = run(path, { NVIM = nvim })
     assert.equal(1, status)
   end)

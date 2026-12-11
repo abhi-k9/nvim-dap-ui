@@ -214,7 +214,7 @@ function WindowLayout:_init_win_settings(win)
     spell = false,
   }
   for key, val in pairs(win_settings) do
-    api.nvim_win_set_option(win, key, val)
+    api.nvim_set_option_value(key, val, { win = win, scope = "local" })
   end
   api.nvim_win_call(win, function()
     vim.opt.winhighlight:append({ Normal = "DapUINormal", EndOfBuffer = "DapUIEndOfBuffer" })

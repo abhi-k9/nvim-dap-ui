@@ -8,8 +8,8 @@ local buf_wins = {}
 local function create_buffer(content)
   local buf_nr = api.nvim_create_buf(false, true)
   vim.fn.setbufline(buf_nr, 1, content)
-  api.nvim_buf_set_option(buf_nr, "bufhidden", "wipe")
-  api.nvim_buf_set_option(buf_nr, "modified", false)
+  api.nvim_set_option_value("bufhidden", "wipe", { buf = buf_nr })
+  api.nvim_set_option_value("modified", false, { buf = buf_nr })
 
   return buf_nr
 end
@@ -54,12 +54,12 @@ function M.show()
   orig_line = orig_line - 1
 
   local line_content = vim.fn.getline("."):sub(orig_col + 1)
-  local content_width = vim.str_utfindex(line_content)
+  local content_width = vim.str_utfindex(line_content, "utf-32")
 
   if vim.fn.screencol() + content_width > vim.opt.columns:get() then
     orig_col = 0
     line_content = vim.fn.getline(".")
-    content_width = vim.str_utfindex(line_content)
+    content_width = vim.str_utfindex(line_content, "utf-32")
   end
 
   if

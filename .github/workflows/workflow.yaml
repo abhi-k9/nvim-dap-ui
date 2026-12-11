@@ -12,30 +12,34 @@ jobs:
           version: latest
           args: --check lua/ tests/
   tests:
-    name: tests
+    name: Neovim ${{ matrix.neovim }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: ["0.12.0", "0.12.7", "0.13.0"]
+    env:
+      DAPUI_TEST_DEPS: ${{ github.workspace }}/.test-deps
     steps:
-      - uses: actions/checkout@v2
-      - run: date +%F > todays-date
-      - name: Restore cache for today's nightly.
-        uses: actions/cache@v2
-        with:
-          path: _neovim
-          key: ${{ runner.os }}-x64-${{ hashFiles('todays-date') }}
-
+      - uses: actions/checkout@v4
+      - name: Install Neovim
+        env:
+          NVIM_VERSION: ${{ matrix.neovim }}
+        run: |
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/v$NVIM_VERSION/nvim-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/neovim.tar.gz"
+          tar -xzf "$RUNNER_TEMP/neovim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
       - name: Prepare dependencies
         run: |
-          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim ~/.local/share/nvim/site/pack/vendor/start/plenary.nvim
-          git clone --depth 1 https://github.com/nvim-neotest/nvim-nio ~/.local/share/nvim/site/pack/vendor/start/nvim-nio
-          git clone --depth 1 https://github.com/mfussenegger/nvim-dap ~/.local/share/nvim/site/pack/vendor/start/nvim-dap
-          ln -s $(pwd) ~/.local/share/nvim/site/pack/vendor/start
-
+          mkdir -p "$DAPUI_TEST_DEPS"
+          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim "$DAPUI_TEST_DEPS/plenary.nvim"
+          git clone --depth 1 https://github.com/nvim-neotest/nvim-nio "$DAPUI_TEST_DEPS/nvim-nio"
+          git clone --depth 1 https://github.com/mfussenegger/nvim-dap "$DAPUI_TEST_DEPS/nvim-dap"
       - name: Run tests
         run: |
-          curl -OL https://raw.githubusercontent.com/norcalli/bot-ci/master/scripts/github-actions-setup.sh
-          source github-actions-setup.sh nightly-x64
+          nvim --version
           ./scripts/test
-          
+
   release:
     name: release
     if: ${{ github.ref == 'refs/heads/master' }}

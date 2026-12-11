@@ -19,32 +19,30 @@ return function()
       return console_buf
     end
     console_buf = util.create_buffer("DAP Console", { filetype = "dapui_console" })()
-    if vim.fn.has("nvim-0.7") == 1 then
-      vim.keymap.set("n", "G", function()
-        autoscroll = true
-        vim.cmd("normal! G")
-      end, { silent = true, buffer = console_buf })
-      nio.api.nvim_create_autocmd({ "InsertEnter", "CursorMoved" }, {
-        group = nio.api.nvim_create_augroup("DAPUIConsole", { clear = true }),
-        buffer = console_buf,
-        callback = function()
-          local active_buf = nio.api.nvim_win_get_buf(0)
-          if active_buf == console_buf then
-            local lnum = nio.api.nvim_win_get_cursor(0)[1]
-            autoscroll = lnum == nio.api.nvim_buf_line_count(console_buf)
-          end
-        end,
-      })
-      nio.api.nvim_buf_attach(console_buf, false, {
-        on_lines = function(_, _, _, _, _, _)
-          local active_buf = nio.api.nvim_win_get_buf(0)
+    vim.keymap.set("n", "G", function()
+      autoscroll = true
+      vim.cmd("normal! G")
+    end, { silent = true, buffer = console_buf })
+    nio.api.nvim_create_autocmd({ "InsertEnter", "CursorMoved" }, {
+      group = nio.api.nvim_create_augroup("DAPUIConsole", { clear = true }),
+      buffer = console_buf,
+      callback = function()
+        local active_buf = nio.api.nvim_win_get_buf(0)
+        if active_buf == console_buf then
+          local lnum = nio.api.nvim_win_get_cursor(0)[1]
+          autoscroll = lnum == nio.api.nvim_buf_line_count(console_buf)
+        end
+      end,
+    })
+    nio.api.nvim_buf_attach(console_buf, false, {
+      on_lines = function(_, _, _, _, _, _)
+        local active_buf = nio.api.nvim_win_get_buf(0)
 
-          if autoscroll and vim.fn.mode() == "n" and active_buf == console_buf then
-            vim.cmd("normal! G")
-          end
-        end,
-      })
-    end
+        if autoscroll and vim.fn.mode() == "n" and active_buf == console_buf then
+          vim.cmd("normal! G")
+        end
+      end,
+    })
     return console_buf
   end
 

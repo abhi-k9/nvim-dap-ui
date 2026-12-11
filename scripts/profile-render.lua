@@ -3,7 +3,7 @@
 local config = require("dapui.config")
 local Canvas = require("dapui.render.canvas")
 config.setup({})
-local now = vim.loop.hrtime
+local now = vim.uv.hrtime
 local listeners = {}
 local session = { id = 1, threads = {}, stopped_thread_id = 1 }
 local counts, elapsed = {}, {}
@@ -29,7 +29,7 @@ local function adapter(command, respond)
   client.request[command] = function(args)
     local start = now()
     counts[command] = (counts[command] or 0) + 1
-    vim.loop.sleep(2) -- Controlled serial round-trip cost, in milliseconds.
+    vim.uv.sleep(2) -- Controlled serial round-trip cost, in milliseconds.
     local response = respond(args)
     elapsed[command] = (elapsed[command] or 0) + now() - start
     return response

@@ -84,10 +84,16 @@ describe("control panel", function()
       local win = open()
       session = {}
       dap.listeners.after.event_continued.dapui_controls()
-      assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+      assert.equal(
+        controls.controls(true),
+        api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+      )
       session.stopped_thread_id = 1
       dap.listeners.after.event_stopped.dapui_controls()
-      assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+      assert.equal(
+        controls.controls(true),
+        api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+      )
       api.nvim_win_close(win, true)
     end
   end)
@@ -95,27 +101,45 @@ describe("control panel", function()
   it("acquires a buffer first shown after controls are enabled", function()
     controls.enable_controls(element)
     local win = open()
-    assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      controls.controls(true),
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
   end)
 
   it("does not refresh a window after the control buffer is hidden", function()
     local win = open()
     api.nvim_win_set_buf(win, api.nvim_win_get_buf(initial_win))
-    api.nvim_win_set_option(win, "winbar", "other buffer")
+    api.nvim_set_option_value("winbar", "other buffer", { win = win, scope = "local" })
     dap.listeners.after.event_stopped.dapui_controls()
-    assert.equal("other buffer", api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      "other buffer",
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
     api.nvim_win_set_buf(win, element.buffer())
-    assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      controls.controls(true),
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
   end)
 
   it("updates active and inactive highlights as focus changes", function()
     local win = open()
     api.nvim_set_current_win(initial_win)
-    assert.equal(controls.controls(false), api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      controls.controls(false),
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
     dap.listeners.after.event_stopped.dapui_controls()
-    assert.equal(controls.controls(false), api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      controls.controls(false),
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
     api.nvim_set_current_win(win)
-    assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+    assert.equal(
+      controls.controls(true),
+      api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+    )
   end)
 
   it("replaces registrations when the control buffer is wiped", function()
@@ -133,7 +157,10 @@ describe("control panel", function()
       end
       local win = open()
       dap.listeners.after.event_stopped.dapui_controls()
-      assert.equal(controls.controls(true), api.nvim_win_get_option(win, "winbar"))
+      assert.equal(
+        controls.controls(true),
+        api.nvim_get_option_value("winbar", { win = win, scope = "local" })
+      )
       api.nvim_win_close(win, true)
     end
   end)

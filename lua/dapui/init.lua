@@ -3,6 +3,7 @@
 ---@toc
 ---@text
 --- A UI for nvim-dap which provides a good out of the box configuration.
+--- Supported Neovim versions are 0.12.x and 0.13.x. The minimum is 0.12.0.
 --- nvim-dap-ui is built on the idea of "elements". These elements are windows
 --- which provide different features.
 --- Elements are grouped into layouts which can be placed on any side of the
@@ -28,6 +29,10 @@
 --- support font fallback and you need to have icons included in your font,
 --- you can patch it via Font Patcher(https://github.com/ryanoasis/nerd-fonts#option-8-patch-your-own-font).
 --- There is a simple step by step guide here: https://github.com/mortepau/codicons.nvim#how-to-patch-fonts.
+
+if vim.fn.has("nvim-0.12") == 0 then
+  error("nvim-dap-ui requires Neovim 0.12 or newer", 0)
+end
 
 local success, _ = pcall(require, "nio")
 if not success then

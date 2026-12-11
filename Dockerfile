@@ -1,21 +1,13 @@
+FROM ubuntu:24.04
+ARG NEOVIM_RELEASE=https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz
 
-ARG NEOVIM_RELEASE=${NEOVIM_RELEASE:-https://github.com/neovim/neovim/releases/download/nightly/nvim-linux64.tar.gz}
-FROM ubuntu:21.04
-ARG NEOVIM_RELEASE
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir /neovim && curl -fsSL "$NEOVIM_RELEASE" -o /tmp/neovim.tar.gz \
+    && tar xzf /tmp/neovim.tar.gz --strip-components=1 -C /neovim \
+    && rm /tmp/neovim.tar.gz
+RUN git clone --depth 1 https://github.com/nvim-mini/mini.doc.git /mini.doc
 
-RUN apt-get update
-RUN apt-get -y install git curl tar gcc g++ make
-RUN mkdir /neovim
-RUN curl -sL ${NEOVIM_RELEASE} | tar xzf - --strip-components=1 -C "/neovim"
-RUN git clone --depth 1 https://github.com/nvim-lua/plenary.nvim
-RUN git clone --depth 1 https://github.com/tjdevries/tree-sitter-lua
-
-WORKDIR tree-sitter-lua
-RUN make dist
-
-# Run the help generator from the checkout mounted at /app so its relative Lua
-# source paths and the generated doc/ file refer to the contributor's tree.
-RUN mkdir /app
+# Mount the plugin checkout here to regenerate its Vim help.
 WORKDIR /app
-
-ENTRYPOINT ["bash", "-c", "PATH=/neovim/bin:${PATH} VIM=/neovim/share/nvim/runtime nvim --headless -c 'set rtp+=. | set rtp+=../plenary.nvim/ | set rtp+=../tree-sitter-lua/ | runtime! plugin/plenary.vim | luafile ./scripts/gendocs.lua' -c 'qa'"]
+ENTRYPOINT ["/neovim/bin/nvim", "--headless", "-u", "NONE", "-i", "NONE", "--cmd", "set rtp+=. rtp+=/mini.doc", "-l", "scripts/gendocs.lua"]

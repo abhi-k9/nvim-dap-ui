@@ -50,7 +50,7 @@ local dapui = {}
 --- actions in elements
 
 ---@class dapui.Config.controls
----@field enabled boolean Show controls on an element (requires winbar feature)
+---@field enabled boolean Show controls on an element
 ---@field element string Element to show controls on
 ---@field icons dapui.Config.controls.icons
 
@@ -96,7 +96,7 @@ local default_config = {
     watch = "w",
   },
   element_mappings = {},
-  expand_lines = vim.fn.has("nvim-0.7") == 1,
+  expand_lines = true,
   force_buffers = true,
   layouts = {
     {
@@ -132,7 +132,7 @@ local default_config = {
     },
   },
   controls = {
-    enabled = vim.fn.exists("+winbar") == 1,
+    enabled = true,
     element = "repl",
     icons = {
       pause = "",
@@ -161,17 +161,9 @@ local user_config = default_config
 local function fill_elements(area)
   area = vim.deepcopy(area)
   local filled = {}
-  if vim.fn.has("nvim-0.11") == 1 then
-    vim.validate("size", area.size, "number")
-    vim.validate("elements", area.elements, "table")
-    vim.validate("position", area.position, "string")
-  else
-    vim.validate({
-      size = { area.size, "number" },
-      elements = { area.elements, "table" },
-      position = { area.position, "string" },
-    })
-  end
+  vim.validate("size", area.size, "number")
+  vim.validate("elements", area.elements, "table")
+  vim.validate("position", area.position, "string")
   for i, element in ipairs(area.elements) do
     if type(element) == "string" then
       filled[i] = { id = element, size = 1 / #area.elements }

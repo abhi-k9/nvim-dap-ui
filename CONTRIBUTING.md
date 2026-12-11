@@ -14,8 +14,8 @@ Install or clone these dependencies before running the suite; the test runner
 does not download them or load your Neovim configuration.
 
 For a first checkout, run these commands in the directory where you keep plugins.
-They require Git, Bash, and a recent Neovim on your `PATH`. This setup was
-tested with Neovim 0.12.7.
+They require Git, Bash, and Neovim 0.12.x or 0.13.x on your `PATH`. CI runs
+the suite on 0.12.0 (the minimum), 0.12.7, and 0.13.0.
 
 ```sh
 git clone https://github.com/abhi-k9/nvim-dap-ui.git

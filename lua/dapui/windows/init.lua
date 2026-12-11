@@ -147,7 +147,7 @@ function M.open_float(name, element, position, settings)
       if not width then
         width = 0
         for _, line in ipairs(lines) do
-          width = math.max(width, vim.str_utfindex(line))
+          width = math.max(width, vim.str_utfindex(line, "utf-32"))
         end
       end
 

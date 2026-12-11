@@ -21,7 +21,12 @@ function M.enable_controls(element)
     local win = vim.fn.bufwinid(buffer)
     if win ~= -1 then
       local is_current = win == vim.fn.win_getid()
-      pcall(vim.api.nvim_win_set_option, win, "winbar", M.controls(is_current))
+      pcall(
+        vim.api.nvim_set_option_value,
+        "winbar",
+        M.controls(is_current),
+        { win = win, scope = "local" }
+      )
       vim.cmd("redrawstatus!")
     end
   end
@@ -67,7 +72,7 @@ function M.enable_controls(element)
     group = group,
     callback = function()
       local winbar = M.controls(true)
-      vim.api.nvim_win_set_option(vim.api.nvim_get_current_win(), "winbar", winbar)
+      vim.api.nvim_set_option_value("winbar", winbar, { win = 0, scope = "local" })
     end,
   })
   vim.api.nvim_create_autocmd("WinLeave", {
@@ -75,7 +80,7 @@ function M.enable_controls(element)
     group = group,
     callback = function()
       local winbar = M.controls(false)
-      vim.api.nvim_win_set_option(vim.api.nvim_get_current_win(), "winbar", winbar)
+      vim.api.nvim_set_option_value("winbar", winbar, { win = 0, scope = "local" })
     end,
   })
 end

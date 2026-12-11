@@ -11,6 +11,8 @@ To work on the plugin, start with the [contributor setup and code walkthrough](C
 
 ## Installation
 
+This fork supports Neovim 0.12.x and 0.13.x. The minimum version is 0.12.0.
+
 Install this fork (`abhi-k9/nvim-dap-ui`) alongside nvim-dap and nvim-nio.
 
 [**dein**](https://github.com/Shougo/dein.vim):

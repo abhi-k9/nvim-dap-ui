@@ -65,7 +65,7 @@ function M.create_buffer(name, options)
     })
     nio.api.nvim_buf_set_name(buf, name)
     for opt, value in pairs(options) do
-      nio.api.nvim_buf_set_option(buf, opt, value)
+      nio.api.nvim_set_option_value(opt, value, { buf = buf })
     end
     return buf
   end
@@ -87,7 +87,11 @@ function M.notify(msg, level, opts)
       title = "nvim-dap-ui",
       icon = "",
       on_open = function(win)
-        vim.api.nvim_buf_set_option(vim.api.nvim_win_get_buf(win), "filetype", "markdown")
+        vim.api.nvim_set_option_value(
+          "filetype",
+          "markdown",
+          { buf = vim.api.nvim_win_get_buf(win) }
+        )
       end,
     })
   )
@@ -104,7 +108,7 @@ end
 
 local function set_opts(win, opts)
   for opt, value in pairs(opts) do
-    api.nvim_win_set_option(win, opt, value)
+    api.nvim_set_option_value(opt, value, { win = win, scope = "local" })
   end
 end
 
@@ -117,7 +121,7 @@ function M.select_win()
       return false
     end
     local buf = api.nvim_win_get_buf(win)
-    return api.nvim_buf_get_option(buf, "buftype") == ""
+    return api.nvim_get_option_value("buftype", { buf = buf }) == ""
   end, api.nvim_tabpage_list_wins(0))
 
   if #windows < 2 then
@@ -130,8 +134,8 @@ function M.select_win()
 
   for i, win in ipairs(windows) do
     overwritten_opts[win] = {
-      statusline = api.nvim_win_get_option(win, "statusline"),
-      winhl = api.nvim_win_get_option(win, "winhl"),
+      statusline = api.nvim_get_option_value("statusline", { win = win, scope = "local" }),
+      winhl = api.nvim_get_option_value("winhl", { win = win, scope = "local" }),
     }
     set_opts(win, {
       statusline = "%=" .. string.char(64 + i) .. "%=",
@@ -191,30 +195,7 @@ function M.open_buf(bufnr, line, column)
 end
 
 function M.get_selection(start, finish)
-  local exclusive = vim.o.selection == "exclusive"
-  if vim.fn.exists("*getregion") == 1 then
-    return vim.fn.getregion(start, finish, { exclusive = exclusive })
-  end
-
-  -- Neovim before 0.10 has no getregion(). Positions are one-based byte columns.
-  if start[2] > finish[2] or (start[2] == finish[2] and start[3] > finish[3]) then
-    start, finish = finish, start
-  end
-  local lines = vim.fn.getline(start[2], finish[2])
-  local end_col = finish[3] - 1
-  if exclusive and #lines > 1 and end_col == 0 then
-    -- An exclusive end at column one omits that line and its preceding newline.
-    table.remove(lines)
-  else
-    local last = lines[#lines]
-    if not exclusive or (#lines == 1 and start[3] == finish[3]) then
-      local width = vim.fn.byteidx(last:sub(end_col + 1), 1)
-      end_col = width < 0 and #last or end_col + width
-    end
-    lines[#lines] = last:sub(1, end_col)
-  end
-  lines[1] = lines[1]:sub(start[3])
-  return lines
+  return vim.fn.getregion(start, finish, { exclusive = vim.o.selection == "exclusive" })
 end
 
 function M.apply_mapping(mappings, func, buffer, label)
@@ -317,11 +298,11 @@ function M.render_type(maybe_type)
   if max_length == 0 then
     return ""
   end
-  if vim.str_utfindex(maybe_type) <= max_length then
+  if vim.str_utfindex(maybe_type, "utf-32") <= max_length then
     return maybe_type
   end
 
-  local byte_length = vim.str_byteindex(maybe_type, max_length)
+  local byte_length = vim.str_byteindex(maybe_type, "utf-32", max_length)
   return string.sub(maybe_type, 1, byte_length) .. "..."
 end
 
@@ -351,11 +332,6 @@ function M.format_value(value_start, value)
     formatted[i] = line
   end
   return formatted
-end
-
-function M.tbl_flatten(t)
-  return vim.fn.has("nvim-0.10") == 1 and vim.iter(t):flatten(math.huge):totable()
-    or vim.tbl_flatten(t)
 end
 
 return M
