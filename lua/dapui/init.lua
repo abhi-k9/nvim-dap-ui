@@ -34,7 +34,7 @@ if vim.fn.has("nvim-0.12") == 0 then
   error("nvim-dap-ui requires Neovim 0.12 or newer", 0)
 end
 
-local success, _ = pcall(require, "nio")
+local success, nio = pcall(require, "nio")
 if not success then
   error(
     "nvim-dap-ui requires nvim-nio to be installed. Install from https://github.com/nvim-neotest/nvim-nio"
@@ -50,7 +50,6 @@ local dapui = {}
 local windows = require("dapui.windows")
 local config = require("dapui.config")
 local util = require("dapui.util")
-local nio = require("nio")
 local controls = require("dapui.controls")
 
 ---@type table<string, dapui.Element>
@@ -96,7 +95,6 @@ function dapui.setup(user_config)
   end
   client = require("dapui.client")(dap.session)
 
-  ---@type table<string, dapui.Element>
   for _, module in pairs({
     "breakpoints",
     "repl",
@@ -114,6 +112,7 @@ function dapui.setup(user_config)
       end
     end
     ---@type dapui.Element
+    ---@nodoc
     local elem = require("dapui.elements." .. module)(client)
 
     elements[module] = elem
@@ -170,7 +169,7 @@ function dapui.float_element(elem_name, args)
       { title = elem_name }
     )
     nio.scheduler()
-    open_float = require("dapui.windows").open_float(elem_name, elem, position, args)
+    open_float = windows.open_float(elem_name, elem, position, args)
     if open_float then
       open_float:listen("close", function()
         open_float = nil
@@ -223,7 +222,7 @@ function dapui.eval(expr, args)
       line = win_pos[1] + nio.fn.winline(),
       col = win_pos[2] + nio.fn.wincol() - 1,
     }
-    open_float = require("dapui.windows").open_float("hover", elem, position, args)
+    open_float = windows.open_float("hover", elem, position, args)
     if open_float then
       open_float:listen("close", function()
         open_float = nil
@@ -313,7 +312,7 @@ function dapui.open(args)
     -- layouts out of the way, then reopen them around the requested layout.
     local closed = {}
     if layout then
-      for i = 1, (layout and layout - 1) or #windows.layouts, 1 do
+      for i = 1, layout - 1 do
         if windows.layouts[i]:is_open() then
           closed[#closed + 1] = i
           windows.layouts[i]:close()
@@ -327,10 +326,8 @@ function dapui.open(args)
       end
     end
 
-    if #closed > 0 then
-      for _, i in ipairs(closed) do
-        windows.layouts[i]:open()
-      end
+    for _, i in ipairs(closed) do
+      windows.layouts[i]:open()
     end
 
     for _, win_layout in ipairs(windows.layouts) do
@@ -364,7 +361,7 @@ function dapui.toggle(args)
 
     local closed = {}
     if layout then
-      for i = 1, (layout and layout - 1) or #windows.layouts, 1 do
+      for i = 1, layout - 1 do
         if windows.layouts[i]:is_open() then
           closed[#closed + 1] = i
           windows.layouts[i]:close()

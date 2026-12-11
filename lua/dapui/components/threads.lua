@@ -24,9 +24,7 @@ return function(client, send_ready)
     invalidate()
     _threads = args.response.threads
   end)
-  client.listen.scopes(function()
-    send_ready()
-  end)
+  client.listen.scopes(send_ready)
 
   local on_exit = function()
     _threads = nil
@@ -37,7 +35,8 @@ return function(client, send_ready)
   client.listen.exited(on_exit)
   client.listen.disconnect(on_exit)
 
-  local render_frames = frame_renderer(client, send_ready)
+  -- This component owns redraws for the whole stack, including its frame rows.
+  local render_frames = frame_renderer(client)
   local subtle_threads = {}
   return {
     ---@param canvas dapui.Canvas

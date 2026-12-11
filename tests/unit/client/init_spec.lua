@@ -97,6 +97,7 @@ describe("DAP client lifecycle", function()
     assert.equal("evaluate", err.command)
     assert.same(args, err.args)
     assert.Truthy(tostring(err):find("Unknown name: missing", 1, true))
+    assert.Truthy(err.traceback:match("^%s*stack traceback:"))
   end)
 
   nio.tests.it("handles out-of-order responses and releases completed request markers", function()

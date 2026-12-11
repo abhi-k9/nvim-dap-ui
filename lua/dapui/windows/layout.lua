@@ -66,8 +66,7 @@ function WindowLayout:open()
   pcall(api.nvim_set_current_win, cur_win)
 end
 
-function WindowLayout:force_buffers(keep_current)
-  local curwin = api.nvim_get_current_win()
+function WindowLayout:force_buffers()
   for i, win in ipairs(self.opened_wins) do
     local valid, curbuf = pcall(api.nvim_win_get_buf, win)
     local bufnr = valid and self.buffers[i]()
@@ -76,9 +75,6 @@ function WindowLayout:force_buffers(keep_current)
         -- A buffer switch during a window autocmd can raise E20 (mark not set).
         -- Continue restoring the remaining panes if Neovim rejects this switch.
         pcall(api.nvim_win_set_buf, win, bufnr)
-      end
-      if keep_current and curwin == win then
-        util.open_buf(curbuf)
       end
     end
   end
@@ -158,13 +154,7 @@ function WindowLayout:update_sizes()
   local total_size = self:_total_size()
   for i, win_state in ipairs(self.win_states) do
     local win = self.opened_wins[i]
-    local win_exists, _ = pcall(api.nvim_win_get_buf, win)
-    if win_exists then
-      local success, current_size = pcall(self.get_win_size, self.opened_wins[i])
-      if success then
-        win_state.size = current_size / total_size
-      end
-    end
+    win_state.size = self.get_win_size(win) / total_size
   end
 end
 
@@ -186,7 +176,7 @@ end
 ---@return boolean
 function WindowLayout:is_open()
   for _, win in ipairs(self.opened_wins) do
-    if pcall(vim.api.nvim_win_get_number, win) then
+    if api.nvim_win_is_valid(win) then
       return true
     end
   end

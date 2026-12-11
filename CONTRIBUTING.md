@@ -108,6 +108,13 @@ nvim --headless --noplugin -i NONE -u tests/init.vim --cmd 'set rtp+=../mini.doc
 git diff -- doc/nvim-dap-ui.txt
 ```
 
+### Testing protocol type generation
+
+The Python generator has a separate offline test for converting numeric fields
+in the Debug Adapter Protocol schema. With Python 3.10 and the generator's
+dependencies installed (`datamodel-code-generator==0.19.0`, `pydantic<2`, and
+`requests`), run `python3.10 tests/test_generate_types.py` from the repository root.
+
 ## Profiling redraws
 
 From the repository root, use the same dependencies as the test suite:

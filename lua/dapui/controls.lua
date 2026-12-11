@@ -38,7 +38,6 @@ function M.enable_controls(element)
     "restart",
     "disconnect",
     "event_terminated",
-    "disconnect",
     "event_exited",
     "event_stopped",
     "threads",

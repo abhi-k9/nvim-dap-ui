@@ -15,16 +15,11 @@ local registered_elements = {}
 
 -- A horizontal tray has one shared height and divides its width among panes.
 -- A vertical sidebar swaps those axes. Both supply the same WindowLayout operations.
-local function horizontal_layout(height, position, win_configs, buffers)
+local function horizontal_layout(height, position, win_states, buffers)
   local open_cmd = position == "top" and "topleft" or "botright"
 
   local function open_tray_win(index)
-    vim.cmd(index == 1 and open_cmd .. " " .. " split" or "vsplit")
-  end
-
-  local win_states = {}
-  for _, conf in ipairs(win_configs) do
-    win_states[#win_states + 1] = vim.tbl_extend("force", conf, { init_size = conf.size })
+    vim.cmd(index == 1 and open_cmd .. " split" or "vsplit")
   end
 
   return WindowLayout({
@@ -40,15 +35,10 @@ local function horizontal_layout(height, position, win_configs, buffers)
   })
 end
 
-local function vertical_layout(width, position, win_configs, buffers)
+local function vertical_layout(width, position, win_states, buffers)
   local open_cmd = position == "left" and "topleft" or "botright"
   local function open_side_win(index)
-    vim.cmd(index == 1 and open_cmd .. " " .. "vsplit" or "split")
-  end
-
-  local win_states = {}
-  for _, conf in ipairs(win_configs) do
-    win_states[#win_states + 1] = vim.tbl_extend("force", conf, { init_size = conf.size })
+    vim.cmd(index == 1 and open_cmd .. " vsplit" or "split")
   end
 
   return WindowLayout({
@@ -66,18 +56,18 @@ end
 
 function M.area_layout(size, position, win_configs, buffers)
   local win_states = vim.deepcopy(win_configs)
-  local layout_func
-  if position == "top" or position == "bottom" then
-    layout_func = horizontal_layout
-  else
-    layout_func = vertical_layout
+  for _, state in ipairs(win_states) do
+    state.init_size = state.size
   end
-  return layout_func(size, position, win_states, buffers)
+  if position == "top" or position == "bottom" then
+    return horizontal_layout(size, position, win_states, buffers)
+  end
+  return vertical_layout(size, position, win_states, buffers)
 end
 
-local function force_buffers(keep_current)
+local function force_buffers()
   for _, layout in ipairs(M.layouts) do
-    layout:force_buffers(keep_current)
+    layout:force_buffers()
   end
 end
 
@@ -107,9 +97,7 @@ function M.setup(element_buffers)
   if config.force_buffers then
     local group = api.nvim_create_augroup("DapuiWindowsSetup", {})
     api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave" }, {
-      callback = function()
-        force_buffers(false)
-      end,
+      callback = force_buffers,
       group = group,
     })
   end
@@ -117,7 +105,7 @@ end
 
 function M.register_element(name, elem)
   registered_elements[name] = elem
-  force_buffers(false)
+  force_buffers()
 end
 
 ---@param element dapui.Element
