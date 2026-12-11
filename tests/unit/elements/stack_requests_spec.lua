@@ -52,6 +52,18 @@ describe("stackTrace fallback requests", function()
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 
+  it("triggers one stack redraw per scopes response or session exit", function()
+    local redraws = 0
+    require("dapui.components.threads")(client, function()
+      redraws = redraws + 1
+    end)
+    for _, event in ipairs({ "scopes", "event_terminated", "event_exited", "disconnect" }) do
+      redraws = 0
+      notify(event)
+      assert.equal(1, redraws, event)
+    end
+  end)
+
   nio.tests.it("reuses only stopped stacks and refetches after stepping", function()
     stacks.render()
     local initial = lines()

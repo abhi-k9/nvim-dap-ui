@@ -13,7 +13,7 @@ local types = require("dapui.client.types")
 ---@field variables dapui.VariableStore Cache of variable responses for the current stop
 ---@field shutdown fun() Remove the nvim-dap listeners registered by this client
 ---@field breakpoints dapui.BreakpointsProxy
-local DAPUIClient = {}
+
 local next_client_id = 0
 
 ---@class dapui.SessionProxy
@@ -25,16 +25,13 @@ local next_client_id = 0
 
 -- Expose the session fields used by UI components. Method lookups below bind
 -- the original session as self so callers can use client.session._frame_set(frame).
-local proxied_session_keys = {}
-for _, key in ipairs({
-  "current_frame",
-  "_frame_set",
-  "stopped_thread_id",
-  "capabilities",
-  "threads",
-}) do
-  proxied_session_keys[key] = true
-end
+local proxied_session_keys = {
+  current_frame = true,
+  _frame_set = true,
+  stopped_thread_id = true,
+  capabilities = true,
+  threads = true,
+}
 
 ---@return dapui.SessionProxy
 local function create_session_proxy(session)
@@ -102,7 +99,7 @@ end
 
 local Error = function(err, args)
   local err_tbl = vim.tbl_extend("keep", err, args or {})
-  err_tbl.traceback = debug.traceback("test", 2)
+  err_tbl.traceback = debug.traceback("", 2)
   return setmetatable(err_tbl, {
     __tostring = function()
       local formatted = util.format_error(err)
@@ -111,8 +108,7 @@ local Error = function(err, args)
         message = message
           .. ("\n%s: %s"):format(name, type(value) ~= "table" and value or vim.inspect(value))
       end
-      message = message .. "\n" .. err_tbl.traceback
-      return message
+      return message .. err_tbl.traceback
     end,
   })
 end

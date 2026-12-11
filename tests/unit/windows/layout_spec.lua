@@ -70,10 +70,10 @@ describe("checking window layout", function()
     for _ = 1, 25 do
       layout:open()
       calls = { 0, 0, 0 }
-      layout:force_buffers(false)
+      layout:force_buffers()
       assert.same({ 1, 1, 1 }, calls)
       layout:close()
-      layout:force_buffers(false)
+      layout:force_buffers()
       assert.same({ 1, 1, 1 }, calls)
       assert.same({}, layout.opened_wins)
     end
@@ -82,7 +82,7 @@ describe("checking window layout", function()
   it("skips a missing split until open repairs it", function()
     api.nvim_win_close(layout.opened_wins[2], true)
     calls = { 0, 0, 0 }
-    layout:force_buffers(false)
+    layout:force_buffers()
     assert.same({ 1, 0, 1 }, calls)
     layout:open()
     assert.equal(buffers[2](), api.nvim_win_get_buf(layout.opened_wins[2]))

@@ -128,12 +128,6 @@ Default values:
 Parameters~
 {user_config?} `(dapui.Config)`
 
-Type ~
-`(table<string, dapui.Element>)`
-
-Type ~
-`(dapui.Element)`
-
                                                         *dapui.FloatElementArgs*
 Fields~
 {width} `(integer)` Fixed width of window

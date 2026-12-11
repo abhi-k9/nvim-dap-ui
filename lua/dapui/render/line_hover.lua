@@ -70,10 +70,6 @@ function M.show()
     return
   end
 
-  if content_width <= 0 then
-    return
-  end
-
   local extmarks = api.nvim_buf_get_extmarks(
     buffer,
     namespace,
@@ -100,7 +96,6 @@ function M.show()
   end
   -- Use existing window to prevent flickering
   if window_id then
-    window_id = buf_wins[buffer]
     hover_buf = api.nvim_win_get_buf(window_id)
     api.nvim_win_set_config(window_id, win_opts)
     api.nvim_buf_set_lines(hover_buf, 0, -1, false, { line_content })

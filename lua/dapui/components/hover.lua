@@ -1,14 +1,8 @@
 local config = require("dapui.config")
 local util = require("dapui.util")
 
----@class Hover
----@field expression string
----@field expanded boolean
----@field var_component Variables
----@field mode "set" | nil
-local Hover = {}
-
 ---@param client dapui.DAPClient
+---@param send_ready fun()
 return function(client, send_ready)
   ---@type string?
   local expression
@@ -26,10 +20,7 @@ return function(client, send_ready)
     ---@param canvas dapui.Canvas
     render = function(canvas)
       local frame = client.session and client.session.current_frame
-      if not frame then
-        return
-      end
-      if not expression then
+      if not frame or not expression then
         return
       end
 
@@ -52,34 +43,27 @@ return function(client, send_ready)
       end
       local var_ref = success and hover_expr.variablesReference
 
-      local prefix
-      if not success or hover_expr.variablesReference > 0 then
-        prefix = config.icons[expanded and "expanded" or "collapsed"] .. " "
+      if not success or var_ref > 0 then
+        local prefix = config.icons[expanded and "expanded" or "collapsed"] .. " "
         canvas:write(prefix, { group = success and "DapUIDecoration" or "DapUIWatchesError" })
       end
 
       canvas:write(expression)
 
-      local val_start = 0
       local value
       if not success then
         canvas:write(": ")
-        val_start = canvas:line_width()
-        --- Fails formatting if it isn't a DAP error
         value = util.format_error(hover_expr) or error(hover_expr)
-      elseif hover_expr then
+      else
         local eval_type = util.render_type(hover_expr.type)
         if #eval_type > 0 then
           canvas:write(" ")
           canvas:write(eval_type, { group = "DapUIType" })
         end
         canvas:write(" = ")
-        val_start = canvas:line_width()
         value = hover_expr.result
-      else
-        return
       end
-      for _, line in ipairs(util.format_value(val_start, value)) do
+      for _, line in ipairs(util.format_value(canvas:line_width(), value)) do
         canvas:write(line, { group = "DapUIValue" })
         if success then
           canvas:add_mapping("expand", function()

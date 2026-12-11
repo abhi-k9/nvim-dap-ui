@@ -2,12 +2,7 @@ local config = require("dapui.config")
 local util = require("dapui.util")
 
 ---@param client dapui.DAPClient
-return function(client, send_ready)
-  client.listen.scopes(send_ready)
-  client.listen.terminated(send_ready)
-  client.listen.exited(send_ready)
-  client.listen.disconnect(send_ready)
-
+return function(client)
   return {
     ---@async
     ---@param canvas dapui.Canvas
@@ -15,8 +10,6 @@ return function(client, send_ready)
       if not client.session then
         return
       end
-
-      local current_frame_id = nil
 
       local threads = client.session.threads
 
@@ -47,9 +40,8 @@ return function(client, send_ready)
         end, frames)
       end
 
-      if client.session then
-        current_frame_id = client.session.current_frame and client.session.current_frame.id
-      end
+      local current_frame = client.session and client.session.current_frame
+      local current_frame_id = current_frame and current_frame.id
 
       for _, frame in ipairs(frames) do
         local is_current = frame.id == current_frame_id
@@ -61,7 +53,7 @@ return function(client, send_ready)
 
         canvas:write(
           frame.name,
-          { group = frame.id == current_frame_id and "DapUICurrentFrameName" or "DapUIFrameName" }
+          { group = is_current and "DapUICurrentFrameName" or "DapUIFrameName" }
         )
         canvas:write(" ")
 

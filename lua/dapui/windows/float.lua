@@ -8,9 +8,6 @@ local function create_opts(content_width, content_height, position, title)
   local line_no = position.line
   local col_no = position.col
 
-  local vert_anchor = "N"
-  local hor_anchor = "W"
-
   local max_height = config.floating.max_height or vim.o.lines
   local max_width = config.floating.max_width or vim.o.columns
   local border = config.floating.border
@@ -32,7 +29,7 @@ local function create_opts(content_width, content_height, position, title)
     relative = "editor",
     row = row,
     col = col,
-    anchor = vert_anchor .. hor_anchor,
+    anchor = "NW",
     width = width,
     height = height,
     style = "minimal",

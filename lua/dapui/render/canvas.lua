@@ -109,7 +109,7 @@ end
 
 function Canvas:set_prompt(text, callback, opts)
   opts = opts or {}
-  self.prompt = { text = text, callback = callback, fill = opts.fill, enter = opts.enter or false }
+  self.prompt = { text = text, callback = callback, fill = opts.fill }
 end
 
 ---Get the number of lines in state
