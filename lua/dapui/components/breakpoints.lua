@@ -4,9 +4,26 @@ local util = require("dapui.util")
 
 ---@param client dapui.DAPClient
 return function(client, send_ready)
-  -- Disabling a breakpoint removes it from nvim-dap. Keep its fields by buffer
-  -- and line so it stays visible and can be restored with the same condition.
-  local _disabled_breakpoints = {}
+  local listen = client.on or client.listen
+  local api = vim.api
+  local ns = api.nvim_create_namespace("dapui.disabled")
+  local disabled = {}
+  local storage
+  local group = api.nvim_create_augroup("DapUIBreakpoints", { clear = true })
+  api.nvim_create_autocmd("BufWipeout", {
+    group = group,
+    callback = function(args)
+      disabled[args.buf] = nil
+    end,
+  })
+  api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+    group = group,
+    callback = function(args)
+      if disabled[args.buf] then
+        send_ready()
+      end
+    end,
+  })
 
   for _, event in ipairs({
     "setBreakpoints",
@@ -19,33 +36,101 @@ return function(client, send_ready)
     "exited",
     "disconnect",
   }) do
-    client.listen[event](send_ready)
+    listen[event](send_ready)
   end
 
   local function options(bp)
     return { condition = bp.condition, hit_condition = bp.hitCondition, log_message = bp.logMessage }
   end
 
-  local function forget(buf, line)
-    local disabled = _disabled_breakpoints[buf]
-    if disabled then
-      disabled[line] = nil
-      if not next(disabled) then
-        _disabled_breakpoints[buf] = nil
+  local function changed(buf)
+    if storage then
+      storage.save(buf)
+    end
+    send_ready()
+  end
+
+  -- nvim-dap owns signs for enabled breakpoints. A disabled breakpoint needs
+  -- a separate anchor so inserting lines above it moves the saved location.
+  local function remember(buf, bp)
+    disabled[buf] = disabled[buf] or {}
+    bp.state = nil
+    bp.mark = api.nvim_buf_set_extmark(buf, ns, bp.line - 1, 0, {
+      end_row = bp.line,
+      end_col = 0,
+      invalidate = true,
+    })
+    disabled[buf][bp.mark] = bp
+  end
+
+  local function forget(buf, bp)
+    api.nvim_buf_del_extmark(buf, ns, bp.mark)
+    disabled[buf][bp.mark] = nil
+    if not next(disabled[buf]) then
+      disabled[buf] = nil
+    end
+  end
+
+  local function points(buf, active)
+    active = active or client.breakpoints.get_buf(buf)
+    if not disabled[buf] then
+      return active
+    end
+    local occupied = {}
+    for _, bp in ipairs(active) do
+      occupied[bp.line] = true
+    end
+    for id, bp in pairs(disabled[buf]) do
+      local mark = api.nvim_buf_get_extmark_by_id(buf, ns, id, { details = true })
+      if #mark == 0 or mark[3].invalid or occupied[mark[1] + 1] then
+        -- An enabled breakpoint at the same position supersedes a saved copy.
+        forget(buf, bp)
+      else
+        bp.line = mark[1] + 1
+        occupied[bp.line] = true
+        active[#active + 1] = bp
+      end
+    end
+    return active
+  end
+
+  local function current(buf, bp)
+    if not api.nvim_buf_is_loaded(buf) then
+      return
+    end
+    for _, candidate in ipairs(points(buf)) do
+      if
+        bp.mark and candidate == bp
+        or not bp.mark and not candidate.mark and candidate.line == bp.line
+      then
+        return candidate
       end
     end
   end
 
   local function toggle(buf, bp)
-    if not (_disabled_breakpoints[buf] or {})[bp.line] then
-      _disabled_breakpoints[buf] = _disabled_breakpoints[buf] or {}
-      _disabled_breakpoints[buf][bp.line] = bp
-      client.breakpoints.remove(buf, bp.line)
-    else
-      client.breakpoints.set(buf, bp.line, options(bp))
-      forget(buf, bp.line)
+    bp = current(buf, bp)
+    if not bp then
+      return
     end
-    send_ready()
+    if bp.mark then
+      client.breakpoints.set(buf, bp.line, options(bp))
+      forget(buf, bp)
+    else
+      remember(buf, bp)
+      client.breakpoints.remove(buf, bp.line)
+    end
+    changed(buf)
+  end
+
+  if config.persist_breakpoints then
+    storage = require("dapui.breakpoint_store").attach(points, function(buf, bp)
+      if bp.disabled then
+        remember(buf, bp)
+      else
+        client.breakpoints.set(buf, bp.line, options(bp))
+      end
+    end, send_ready)
   end
 
   local fields = {
@@ -54,7 +139,7 @@ return function(client, send_ready)
     { key = "logMessage", label = "Log message" },
   }
 
-  local function edit(buf, line, field)
+  local function edit(buf, selected, field)
     if not field then
       vim.ui.select(fields, {
         prompt = "Edit breakpoint",
@@ -63,23 +148,12 @@ return function(client, send_ready)
         end,
       }, function(item)
         if item then
-          edit(buf, line, item)
+          edit(buf, selected, item)
         end
       end)
       return
     end
-    local function current()
-      if not vim.api.nvim_buf_is_valid(buf) then
-        return
-      end
-      for _, bp in ipairs(client.breakpoints.get_buf(buf)) do
-        if bp.line == line then
-          return bp, true
-        end
-      end
-      return (_disabled_breakpoints[buf] or {})[line], false
-    end
-    local bp = current()
+    local bp = current(buf, selected)
     if not bp then
       return
     end
@@ -87,35 +161,24 @@ return function(client, send_ready)
       if value == nil then
         return
       end
-      -- The prompt may stay open across a toggle or removal. Apply the edit
-      -- to the breakpoint currently at this location if it still exists.
-      local target, enabled = current()
+      -- Reject a stale prompt if its breakpoint disappeared during input.
+      local target = current(buf, selected)
       if not target then
         return
       end
       target[field.key] = value ~= "" and value or nil
-      if enabled then
-        client.breakpoints.set(buf, line, options(target))
+      if not target.mark then
+        client.breakpoints.set(buf, target.line, options(target))
       end
-      send_ready()
+      changed(buf)
     end)
   end
 
   local function _get_breakpoints()
     local merged = client.breakpoints.get()
-    for buf, disabled in pairs(_disabled_breakpoints) do
-      if nio.api.nvim_buf_is_valid(buf) then
-        local points = merged[buf] or {}
-        -- An enabled breakpoint added at the same line supersedes our saved copy.
-        for _, bp in ipairs(points) do
-          forget(buf, bp.line)
-        end
-        for _, bp in pairs(disabled) do
-          points[#points + 1] = bp
-        end
-        merged[buf] = points
-      else
-        _disabled_breakpoints[buf] = nil
+    for buf in pairs(disabled) do
+      if api.nvim_buf_is_loaded(buf) then
+        merged[buf] = points(buf, merged[buf] or {})
       end
     end
     local sorted = {}
@@ -138,13 +201,28 @@ return function(client, send_ready)
   end
 
   return {
+    dispose = function()
+      if storage then
+        storage.dispose()
+      end
+      api.nvim_del_augroup_by_id(group)
+      for buf in pairs(disabled) do
+        if api.nvim_buf_is_valid(buf) then
+          api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+        end
+      end
+    end,
     ---@param canvas dapui.Canvas
     render = function(canvas)
       local current_frame = client.session and client.session.current_frame
       local current_line = 0
       local current_file = ""
       if current_frame and current_frame.source and current_frame.source.path then
-        current_file = nio.fn.bufname(current_frame.source.path)
+        local path = current_frame.source.path
+        if util.is_uri(path) then
+          path = vim.uri_to_fname(path)
+        end
+        current_file = nio.fn.bufnr(vim.fn.fnamemodify(path, ":p"))
         current_line = current_frame.line
       end
       local indent = config.render.indent
@@ -158,29 +236,41 @@ return function(client, send_ready)
 
         for _, bp in ipairs(breakpoints) do
           local text = vim.api.nvim_buf_get_lines(buffer, bp.line - 1, bp.line, false)
-          local jump_to_bp = util.partial(
-            client.lib.jump_to_frame,
-            { line = bp.line, column = 0, source = { path = bufname } }
-          )
+          local function jump_to_bp()
+            local target = current(buffer, bp)
+            if target then
+              nio.run(function()
+                client.lib.jump_to_frame({
+                  line = target.line,
+                  column = 0,
+                  source = { path = bufname },
+                })
+              end)
+            end
+          end
           if vim.tbl_count(text) ~= 0 then
             canvas:add_mapping("open", jump_to_bp)
             canvas:add_mapping("remove", function()
-              if (_disabled_breakpoints[buffer] or {})[bp.line] then
-                forget(buffer, bp.line)
-              else
-                client.breakpoints.remove(buffer, bp.line)
+              local target = current(buffer, bp)
+              if not target then
+                return
               end
-              send_ready()
+              if target.mark then
+                forget(buffer, target)
+              else
+                client.breakpoints.remove(buffer, target.line)
+              end
+              changed(buffer)
             end)
             canvas:add_mapping("toggle", function()
               toggle(buffer, bp)
             end)
-            canvas:add_mapping("edit", util.partial(edit, buffer, bp.line))
+            canvas:add_mapping("edit", util.partial(edit, buffer, bp))
             canvas:write(string.rep(" ", indent))
             local group
-            if _disabled_breakpoints[buffer] and _disabled_breakpoints[buffer][bp.line] then
+            if bp.mark then
               group = "DapUIBreakpointsDisabledLine"
-            elseif bp.line == current_line and name == current_file then
+            elseif bp.line == current_line and buffer == current_file then
               group = "DapUIBreakpointsCurrentLine"
             else
               group = "DapUIBreakpointsLine"
@@ -193,12 +283,17 @@ return function(client, send_ready)
 
             local function add_info(message, data, field)
               canvas:add_mapping("open", jump_to_bp)
-              canvas:add_mapping("edit", util.partial(edit, buffer, bp.line, field))
+              if field then
+                canvas:add_mapping("edit", util.partial(edit, buffer, bp, field))
+              end
               canvas:write(whitespace)
               canvas:write(message, { group = "DapUIBreakpointsInfo" })
               canvas:write(" " .. data .. "\n")
             end
 
+            if bp.state and bp.state.verified == false then
+              add_info("Rejected:", bp.state.message or "Unverified breakpoint")
+            end
             if bp.logMessage then
               add_info("Log Message:", bp.logMessage, fields[3])
             end

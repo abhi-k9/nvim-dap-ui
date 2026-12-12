@@ -106,24 +106,31 @@ function M.client(args)
     set_breakpoints = function() end,
 
     request = function(_, command, request_args, callback)
-      session.seq = session.seq + 1
+      local seq = session.seq
+      session.seq = seq + 1
       if not args.requests[command] then
         error("No request handler for " .. command)
       end
       local response = args.requests[command](request_args)
       for _, c in pairs(dap.listeners.before[command]) do
-        c(session, nil, response, request_args)
+        c(session, nil, response, request_args, seq)
       end
-      callback(nil, response, session.seq)
+      callback(nil, response, seq)
       for _, c in pairs(dap.listeners.after[command]) do
-        c(session, nil, response, request_args)
+        c(session, nil, response, request_args, seq)
       end
     end,
   }
 
-  return Client(function()
+  local client = Client(function()
     return session
   end)
+  -- Model a request sent by nvim-dap itself. UI requests are filtered out
+  -- of its own listeners to prevent render feedback.
+  function client.emit(command, request_args)
+    session:request(command, request_args, function() end)
+  end
+  return client
 end
 
 return M

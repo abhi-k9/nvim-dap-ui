@@ -45,7 +45,7 @@ return function(client)
 
       for _, frame in ipairs(frames) do
         local is_current = frame.id == current_frame_id
-        canvas:write(string.rep(" ", is_current and (indent - 1) or indent))
+        canvas:write(string.rep(" ", is_current and math.max(0, indent - 1) or indent))
 
         if is_current then
           canvas:write(config.icons.current_frame .. " ")
@@ -67,7 +67,9 @@ return function(client)
           canvas:write(":")
           canvas:write(frame.line, { group = "DapUILineNumber" })
         end
-        canvas:add_mapping("open", util.partial(client.lib.jump_to_frame, frame, true))
+        canvas:add_mapping("open", function()
+          require("nio").run(util.partial(client.lib.jump_to_frame, frame, true))
+        end)
         canvas:write("\n")
       end
 

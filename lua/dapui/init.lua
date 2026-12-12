@@ -2,7 +2,7 @@
 
 ---@toc
 ---@text
---- A UI for nvim-dap which provides a good out of the box configuration.
+--- Inspect variables, watches, breakpoints and stack frames in nvim-dap.
 --- Supported Neovim versions are 0.12.x and 0.13.x. The minimum is 0.12.0.
 --- nvim-dap-ui is built on the idea of "elements". These elements are windows
 --- which provide different features.
@@ -12,7 +12,15 @@
 ---
 --- Elements can also be displayed temporarily in a floating window.
 ---
---- See `:h dapui.setup()` for configuration options and defaults
+--- Run :checkhealth dapui to check dependencies and configured elements.
+--- See |dapui.setup()| for configuration options and defaults.
+---
+--- With the default mappings, press g/ to filter loaded rows in a pane.
+--- Submit an empty query to reset. In Scopes, Watches and evaluation floats,
+--- yv copies the raw value and ye copies the expression when available.
+--- zR expands the displayed level and zM collapses the tree. Repeat zR to
+--- descend further. This keeps circular references from expanding forever.
+--- Use |dapui.select_session()| to switch between active sessions.
 ---
 --- To see API documentation and completions in LuaLS, include this plugin in
 --- your lazydev.nvim library.
@@ -60,8 +68,6 @@ local elements = {}
 ---@nodoc
 local client
 
-local open_float = nil
-
 local function query_elem_name()
   local entries = {}
   for name, _ in pairs(elements) do
@@ -79,21 +85,26 @@ end
 
 ---@toc_entry Setup
 ---@text
---- Configure nvim-dap-ui
+--- Configure nvim-dap-ui. Call once before opening the UI. Repeating setup
+--- closes layouts, resets filters and replaces the plugin's listeners.
+--- Configuration is validated before the existing windows are closed.
 ---@seealso |dapui.Config|
 ---
 ---@eval return require('dapui.config')._format_default()
 ---@param user_config? dapui.Config
 function dapui.setup(user_config)
-  util.stop_render_tasks()
-
+  -- Validate before dismantling the working UI.
   config.setup(user_config)
+  util.stop_render_tasks()
+  controls.reset()
+  windows.reset()
 
   -- Remove callbacks retaining the previous elements before replacing them.
   if client then
     client.shutdown()
   end
   client = require("dapui.client")(dap.session)
+  client.visible = windows.visible
 
   for _, module in pairs({
     "breakpoints",
@@ -106,10 +117,10 @@ function dapui.setup(user_config)
   }) do
     local existing_elem = elements[module]
     if existing_elem then
-      local buffer = existing_elem.buffer()
-      if vim.api.nvim_buf_is_valid(buffer) then
-        vim.api.nvim_buf_delete(buffer, { force = true })
+      if existing_elem.dispose then
+        existing_elem.dispose()
       end
+      util.release_buffer(existing_elem.buffer)
     end
     ---@type dapui.Element
     ---@nodoc
@@ -124,21 +135,93 @@ function dapui.setup(user_config)
   for name, elem in pairs(elements) do
     element_buffers[name] = elem.buffer
   end
-  windows.setup(element_buffers)
+  windows.setup(element_buffers, dapui.open)
+  dap.listeners.on_session.dapui = function(previous, current)
+    if previous == current then
+      return
+    end
+    local float = windows.float()
+    if float and float.name == "hover" then
+      float:close(true)
+    end
+    dapui.update_render({})
+    controls.refresh_control_panel()
+  end
+end
+
+local function sessions()
+  local found = {}
+  local function collect(list)
+    for _, session in pairs(list) do
+      if not found[session.id] then
+        found[session.id] = session
+        collect(session.children or {})
+      end
+    end
+  end
+  collect(dap.sessions())
+  return found
+end
+
+--- Choose a root or child debug session and refresh the visible elements.
+--- Pass a session ID to skip the picker.
+---@param id? integer
+function dapui.select_session(id)
+  local function select(session)
+    if session and sessions()[session.id] == session then
+      dap.set_session(session)
+    elseif session or id then
+      util.notify("Debug session no longer active", vim.log.levels.WARN)
+    end
+  end
+  local active = sessions()
+  if id then
+    return select(active[id])
+  end
+  local items = vim.tbl_values(active)
+  if #items == 0 then
+    return util.notify("No active debug session", vim.log.levels.WARN)
+  end
+  table.sort(items, function(a, b)
+    return a.id < b.id
+  end)
+  vim.ui.select(items, {
+    prompt = "Select debug session",
+    format_item = function(session)
+      return ("%s%d  %s (%s)"):format(
+        session == dap.session() and "* " or "  ",
+        session.id,
+        session.config.name,
+        session.stopped_thread_id and "paused" or "running"
+      )
+    end,
+  }, select)
+end
+
+--- Limit an element to rows containing text, ignoring case. Pass an empty
+--- string to restore all loaded rows.
+---@param name string Element name
+---@param text string Plain text to match
+function dapui.filter(name, text)
+  local element = elements[name]
+  assert(element and element.filter, "Cannot filter element: " .. tostring(name))
+  vim.validate("text", text, "string")
+  element.filter(text)
 end
 
 ---@class dapui.FloatElementArgs
----@field width integer Fixed width of window
----@field height integer Fixed height of window
----@field enter boolean Whether or not to enter the window after opening
----@field title string Title of window
----@field position "center" Position of floating window
+---@field width? integer Fixed width of window
+---@field height? integer Fixed height of window
+---@field enter? boolean Whether or not to enter the window after opening
+---@field title? string Title of window
+---@field position? "center" Position of floating window
 
---- Open a floating window containing the desired element.
+--- Open a floating window containing the desired element. The default close
+--- mappings q and <Esc> apply for the lifetime of the float.
 ---
 --- If no fixed dimensions are given, the window will expand to fit the contents
 --- of the buffer.
----@param elem_name string
+---@param elem_name? string Omit to pick an element
 ---@param args? dapui.FloatElementArgs
 function dapui.float_element(elem_name, args)
   nio.run(function()
@@ -155,41 +238,40 @@ function dapui.float_element(elem_name, args)
       util.notify("No active debug session", vim.log.levels.WARN)
       return
     end
-    if open_float then
-      return open_float:jump_to()
+    local current = windows.float()
+    if current and current.name == elem_name then
+      return current:jump_to()
     end
     local line_no = nio.fn.screenrow()
     local col_no = nio.fn.screencol()
     local position = { line = line_no, col = col_no }
-    elem.render()
     args = vim.tbl_deep_extend(
       "keep",
       args or {},
       elem.float_defaults and elem.float_defaults() or {},
       { title = elem_name }
     )
-    nio.scheduler()
-    open_float = windows.open_float(elem_name, elem, position, args)
-    if open_float then
-      open_float:listen("close", function()
-        open_float = nil
-      end)
+    if windows.open_float(elem_name, elem, position, args) then
+      if elem.redraw then
+        elem.redraw()
+      else
+        elem.render()
+      end
     end
   end)
 end
 
-local prev_expr = nil
-
 ---@class dapui.EvalArgs
 ---@field context string Context to use for evaluate request, defaults to
---- "hover". Hover requests should have no side effects, if you have errors
---- with evaluation, try changing context to "repl". See the DAP specification
---- for more details.
----@field width integer Fixed width of window
----@field height integer Fixed height of window
----@field enter boolean Whether or not to enter the window after opening
+--- "hover". Use "repl" only when you intend to run code. Evaluation can
+--- change the state of the program being debugged.
+---@field width? integer Fixed width of window
+---@field height? integer Fixed height of window
+---@field enter? boolean Whether or not to enter the window after opening
 
---- Open a floating window containing the result of evaluating an expression
+--- Evaluate once in the selected frame. Repeating the same expression and
+--- context focuses its float. Closing it discards the result. If the frame
+--- or variables change, run eval again to request a new value.
 ---
 --- If no fixed dimensions are given, the window will expand to fit the contents
 --- of the buffer.
@@ -206,88 +288,108 @@ function dapui.eval(expr, args)
     if not expr then
       expr = util.get_current_expr()
     end
-    if open_float then
-      if prev_expr == expr then
-        open_float:jump_to()
+    local elem = elements.hover
+    local current = windows.float()
+    if current and current.name == "hover" then
+      if elem.matches(expr, args.context) then
+        return current:jump_to()
+      end
+      if not current:close(true) then
         return
-      else
-        open_float:close()
       end
     end
-    prev_expr = expr
-    local elem = dapui.elements.hover
-    elem.set_expression(expr, args.context)
     local win_pos = nio.api.nvim_win_get_position(0)
     local position = {
       line = win_pos[1] + nio.fn.winline(),
       col = win_pos[2] + nio.fn.wincol() - 1,
     }
-    open_float = windows.open_float("hover", elem, position, args)
-    if open_float then
-      open_float:listen("close", function()
-        open_float = nil
-      end)
+    if windows.open_float("hover", elem, position, args) then
+      elem.set_expression(expr, args.context)
     end
   end)
 end
 
---- Update the config.render settings and re-render windows
+--- Update config.render and redraw visible elements. Hidden panes refresh on open.
 ---@param update dapui.Config.render Updated settings, from the `render` table of
 --- the config
 function dapui.update_render(update)
   config.update_render(update)
-  nio.run(function()
-    for _, elem in pairs(elements) do
-      elem.render()
+  for name, element in pairs(elements) do
+    if windows.visible(name) then
+      if element.redraw then
+        element.redraw()
+      else
+        nio.run(element.render)
+      end
     end
-  end)
+  end
 end
 
-local function keep_cmdheight(cb)
-  local cmd_height = vim.o.cmdheight
-
-  cb()
-
-  vim.o.cmdheight = cmd_height
+local function change_layout(action, args)
+  args = type(args) == "number" and { layout = args } or args or {}
+  local index = args.layout
+  local layouts = windows.layouts
+  if index ~= nil then
+    assert(type(index) == "number" and layouts[index], "Invalid layout index: " .. tostring(index))
+  end
+  local height = vim.o.cmdheight
+  local focus = vim.api.nvim_get_current_win()
+  local ok, err = pcall(function()
+    for _, layout in ipairs(layouts) do
+      layout:update_sizes()
+    end
+    -- Open outer layouts last. A single inner layout may need its earlier
+    -- siblings moved out of the way to maintain the configured split order.
+    local reopen = {}
+    if index and action ~= "close" and not layouts[index]:is_open() then
+      for i = 1, index - 1 do
+        if layouts[i]:is_open() then
+          reopen[i] = true
+          layouts[i]:close()
+        end
+      end
+    end
+    for i = #layouts, 1, -1 do
+      local layout = layouts[i]
+      if not index or i == index then
+        layout[action](layout)
+      elseif reopen[i] then
+        layout:open()
+      end
+    end
+    if action ~= "close" then
+      for _, layout in ipairs(layouts) do
+        layout:resize(args)
+      end
+    end
+  end)
+  vim.o.cmdheight = height
+  if vim.api.nvim_win_is_valid(focus) and vim.api.nvim_get_current_win() ~= focus then
+    vim.api.nvim_set_current_win(focus)
+  end
+  if not ok then
+    error(err, 0)
+  end
+  if action ~= "close" then
+    dapui.update_render({})
+    if
+      config.controls.enabled
+      and windows.visible(config.controls.element)
+      and elements[config.controls.element]
+    then
+      controls.enable_controls(elements[config.controls.element])
+    end
+    controls.refresh_control_panel()
+  end
 end
 
 ---@class dapui.CloseArgs
 ---@field layout? number Index of layout in config
 
 --- Close one or all of the window layouts
----@param args? dapui.CloseArgs
+---@param args? dapui.CloseArgs|integer A table or a one-based layout index
 function dapui.close(args)
-  keep_cmdheight(function()
-    args = args or {}
-    if type(args) == "number" then
-      args = { layout = args }
-    end
-    local layout = args.layout
-
-    for _, win_layout in ipairs(windows.layouts) do
-      win_layout:update_sizes()
-    end
-    for i, win_layout in ipairs(windows.layouts) do
-      if not layout or layout == i then
-        win_layout:close()
-      end
-    end
-  end)
-end
-
----@generic T
----@param list T[]
----@return fun(): number, T
----@nodoc
-local function reverse(list)
-  local i = #list + 1
-  return function()
-    i = i - 1
-    if i <= 0 then
-      return nil
-    end
-    return i, list[i]
-  end
+  change_layout("close", args)
 end
 
 ---@class dapui.OpenArgs
@@ -296,49 +398,9 @@ end
 
 --- Open one or all of the window layouts. After wiping the toolbar buffer,
 --- call open() directly to restore the controls in the replacement window.
----@param args? dapui.OpenArgs
+---@param args? dapui.OpenArgs|integer A table or a one-based layout index
 function dapui.open(args)
-  keep_cmdheight(function()
-    args = args or {}
-    if type(args) == "number" then
-      args = { layout = args }
-    end
-    local layout = args.layout
-
-    for _, win_layout in ipairs(windows.layouts) do
-      win_layout:update_sizes()
-    end
-    -- Splitting against the editor edge depends on creation order. Move earlier
-    -- layouts out of the way, then reopen them around the requested layout.
-    local closed = {}
-    if layout then
-      for i = 1, layout - 1 do
-        if windows.layouts[i]:is_open() then
-          closed[#closed + 1] = i
-          windows.layouts[i]:close()
-        end
-      end
-    end
-
-    for i, win_layout in reverse(windows.layouts) do
-      if not layout or layout == i then
-        win_layout:open()
-      end
-    end
-
-    for _, i in ipairs(closed) do
-      windows.layouts[i]:open()
-    end
-
-    for _, win_layout in ipairs(windows.layouts) do
-      win_layout:resize(args)
-    end
-  end)
-  dapui.update_render({})
-  if config.controls.enabled and config.controls.element ~= "" then
-    controls.enable_controls(elements[config.controls.element])
-  end
-  controls.refresh_control_panel()
+  change_layout("open", args)
 end
 
 ---@class dapui.ToggleArgs
@@ -346,48 +408,9 @@ end
 ---@field reset? boolean Reset windows to original size
 
 --- Toggle one or all of the window layouts.
----@param args? dapui.ToggleArgs
+---@param args? dapui.ToggleArgs|integer A table or a one-based layout index
 function dapui.toggle(args)
-  keep_cmdheight(function()
-    args = args or {}
-    if type(args) == "number" then
-      args = { layout = args }
-    end
-    local layout = args.layout
-
-    for _, win_layout in reverse(windows.layouts) do
-      win_layout:update_sizes()
-    end
-
-    local closed = {}
-    if layout then
-      for i = 1, layout - 1 do
-        if windows.layouts[i]:is_open() then
-          closed[#closed + 1] = i
-          windows.layouts[i]:close()
-        end
-      end
-    end
-
-    for i, win_layout in reverse(windows.layouts) do
-      if not layout or layout == i then
-        win_layout:toggle()
-      end
-    end
-
-    for _, i in reverse(closed) do
-      windows.layouts[i]:open()
-    end
-
-    for _, win_layout in ipairs(windows.layouts) do
-      win_layout:resize(args)
-    end
-  end)
-  dapui.update_render({})
-  if config.controls.enabled and config.controls.element ~= "" then
-    controls.enable_controls(elements[config.controls.element])
-  end
-  controls.refresh_control_panel()
+  change_layout("toggle", args)
 end
 
 ---@text
@@ -412,6 +435,9 @@ dapui.elements = setmetatable({}, {
 })
 
 ---@class dapui.Element
+---@field redraw? fun() Request a coalesced redraw when visible
+---@field dispose? fun() Release element resources during setup
+---@field filter? fun(text:string) Filter visible rows
 ---@field render fun() Triggers the element to refresh its buffer. Used when
 --- render settings have changed
 ---@field buffer fun(): integer Gets the current buffer for the element. The

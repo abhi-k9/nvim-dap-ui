@@ -20,15 +20,9 @@ return function()
     for _, win in pairs(all_wins) do
       open_wins[win] = true
     end
-    pcall(dap.repl.open, {})
-
-    local buf = nio.fn.bufnr("dap-repl")
-
-    for _, win in ipairs(nio.api.nvim_list_wins()) do
-      if not open_wins[win] then
-        pcall(nio.api.nvim_win_close, win, true)
-        break
-      end
+    local buf, win = dap.repl.open({})
+    if win and not open_wins[win] then
+      nio.api.nvim_win_close(win, true)
     end
     return buf
   end

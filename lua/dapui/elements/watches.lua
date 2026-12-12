@@ -1,6 +1,6 @@
 local util = require("dapui.util")
 local config = require("dapui.config")
-local Canvas = require("dapui.render.canvas")
+local render = require("dapui.render")
 
 return function(client)
   local dapui = { elements = {} }
@@ -15,20 +15,28 @@ return function(client)
   ---
   --- Enable persist_watches to save expressions in order per Git root (or global
   --- working directory outside Git). Restored watches start collapsed.
+  --- Use :cd to change projects. :lcd and :tcd keep the current watch list.
+  --- Expression text is stored under stdpath("state")/dapui/watches/.
+  ---
+  --- The default "stop" mode evaluates visible expressions in the selected
+  --- frame and caches their results until a stop, edit or invalidation.
+  --- Set watch_refresh to "manual" to require gR or an explicit refresh.
+  --- When editing multiline text, use \n for a line break and \\ for a
+  --- literal backslash. Single-line edits are passed through unchanged.
   ---
   --- Mappings:
   ---
   --- - `expand`: Toggle showing the children of an expression.
   --- - `remove`: Remove the watched expression.
   --- - `edit`: Edit an expression or set the value of a child variable.
-  --- - `repl`: Send expression to REPL
+  --- - `repl`: Prefill the REPL with the expression.
+  --- - `refresh`: Evaluate all watches in the current frame.
   dapui.elements.watches = {
     allow_without_session = true,
   }
 
-  local send_ready = util.create_render_loop(function()
-    dapui.elements.watches.render()
-  end)
+  local watches =
+    render.bind("watches", dapui.elements.watches, client, require("dapui.components.watches"))
 
   -- Recreate the group even when persistence is disabled so setup removes a
   -- DirChanged handler installed by an earlier configuration.
@@ -36,11 +44,14 @@ return function(client)
   if config.persist_watches then
     vim.api.nvim_create_autocmd(
       "DirChanged",
-      { group = group, pattern = "global", callback = send_ready }
+      { group = group, pattern = "global", callback = dapui.elements.watches.redraw }
     )
   end
 
-  local watches = require("dapui.components.watches")(client, send_ready)
+  --- Evaluate visible watches again, including in manual mode.
+  function dapui.elements.watches.refresh()
+    watches.refresh()
+  end
 
   --- Add a new watch expression
   ---@param expr? string
@@ -59,6 +70,7 @@ return function(client)
   end
 
   --- Remove the chosen watch expression
+  ---@param index integer
   function dapui.elements.watches.remove(index)
     watches.remove(index)
   end
@@ -77,13 +89,6 @@ return function(client)
   ---@param index integer
   function dapui.elements.watches.toggle_expand(index)
     watches.expand(index)
-  end
-
-  ---@nodoc
-  function dapui.elements.watches.render()
-    local canvas = Canvas.new()
-    watches.render(canvas)
-    canvas:render_buffer(dapui.elements.watches.buffer(), config.element_mapping("watches"))
   end
 
   ---@nodoc

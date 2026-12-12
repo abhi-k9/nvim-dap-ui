@@ -11,14 +11,14 @@ return function(client, send_ready)
   local expanded_children = {}
   local page_context
   local limits = {}
+  local previous_size
   client.variables.on_refresh(send_ready)
 
   ---@type fun(value: string) | nil
   local prompt_func
   ---@type string | nil
   local prompt_fill
-  ---@type table<string, string>
-  local rendered_vars = {}
+  local history = util.value_history()
 
   local function reference_prefix(path, variable)
     if variable.variablesReference == 0 then
@@ -27,9 +27,13 @@ return function(client, send_ready)
     return config.icons[expanded_children[path] and "expanded" or "collapsed"]
   end
 
-  ---@param path string
-  local function path_changed(path, value)
-    return rendered_vars[path] and rendered_vars[path] ~= value
+  -- Even an adapter that rejects ranges may return tens of thousands of
+  -- children. Cache the response once, and bound row construction locally.
+  local function slice(list, limit)
+    if #list > limit then
+      return vim.list_slice(list, 1, limit), true
+    end
+    return list, false
   end
 
   local function children(context, parent, limit, page_size)
@@ -39,27 +43,30 @@ return function(client, send_ready)
       -- Some adapters omit both counts. A short page then signals the end.
       total = math.huge
     end
-    if page_size <= 0 or total <= page_size then
+    if page_size <= 0 then
       return client.variables.read(context, ref) or {}
+    end
+    if total <= page_size then
+      return slice(client.variables.read(context, ref) or {}, limit)
     end
     local children = {}
     while #children < math.min(limit, total) do
       local count = math.min(page_size, total - #children)
       local page, full = client.variables.read(context, ref, #children, count)
       if full then
-        return page
+        return slice(page, limit)
       end
       if not page then
         return children
       end
       -- A server that honors count but ignores start repeats its first page.
       if #children > 0 and page[1] and children[1].name == page[1].name then
-        return client.variables.read(context, ref) or {}
+        return slice(client.variables.read(context, ref) or {}, limit)
       end
       vim.list_extend(children, page)
       if #page < count then
         if total ~= math.huge then
-          return client.variables.read(context, ref) or children
+          return slice(client.variables.read(context, ref) or children, limit)
         end
         return children
       end
@@ -68,7 +75,7 @@ return function(client, send_ready)
   end
 
   local function render(canvas, parent_path, parent, indent)
-    if not canvas.valid then
+    if not canvas:current() then
       return
     end
     local context = client.variables.context()
@@ -81,9 +88,12 @@ return function(client, send_ready)
     end
     indent = indent or 0
     local page_size = config.render.variable_page_size
+    if page_size ~= previous_size then
+      previous_size, limits = page_size, {}
+    end
     local limit = limits[parent_path] or page_size
     local variables, more = children(context, parent, limit, page_size)
-    if context ~= client.variables.context() then
+    if context ~= client.variables.context() or not canvas:current() then
       canvas.valid = false
       return
     end
@@ -92,8 +102,34 @@ return function(client, send_ready)
       variables = vim.list_slice(variables)
       table.sort(variables, config.render.sort_variables)
     end
+    if not canvas.expandable then
+      canvas.expandable = {}
+      local expand, collapse = canvas.actions.expand_all, canvas.actions.collapse_all
+      canvas.actions.expand_all = function()
+        -- One visible level per invocation bounds work on cyclic objects.
+        for path in pairs(canvas.expandable) do
+          expanded_children[path] = true
+        end
+        if expand then
+          expand()
+        else
+          send_ready()
+        end
+      end
+      canvas.actions.collapse_all = function()
+        expanded_children = {}
+        if collapse then
+          collapse()
+        else
+          send_ready()
+        end
+      end
+    end
     for _, variable in ipairs(variables) do
-      local var_path = parent_path .. "." .. variable.name
+      local var_path = parent_path .. "\0" .. variable.name
+      if variable.variablesReference > 0 then
+        canvas.expandable[var_path] = true
+      end
 
       canvas:write({
         string.rep(" ", indent),
@@ -107,13 +143,8 @@ return function(client, send_ready)
         canvas:write({ " ", { var_type, group = "DapUIType" } })
       end
 
-      local var_group
-      if path_changed(var_path, variable.value) then
-        var_group = "DapUIModifiedValue"
-      else
-        var_group = "DapUIValue"
-      end
-      rendered_vars[var_path] = variable.value
+      local previous = history(context, var_path, variable.value)
+      local var_group = previous and "DapUIModifiedValue" or "DapUIValue"
       local function add_var_line(line)
         if variable.variablesReference > 0 then
           canvas:add_mapping("expand", function()
@@ -121,6 +152,7 @@ return function(client, send_ready)
             send_ready()
           end)
         end
+        canvas:add_yank(variable.value, variable.evaluateName)
         if variable.evaluateName then
           canvas:add_mapping("repl", partial(util.send_to_repl, variable.evaluateName))
           canvas:add_mapping("watch", partial(util.send_to_watches, variable.evaluateName))
@@ -144,8 +176,8 @@ return function(client, send_ready)
 
       if #(variable.value or "") > 0 then
         canvas:write(" = ")
-        local value_start = #canvas.lines[canvas:length()]
-        local value = variable.value
+        local value_start = canvas:line_width()
+        local value = util.with_previous(variable.value, previous)
 
         for _, line in ipairs(util.format_value(value_start, value)) do
           add_var_line(line)
@@ -171,6 +203,11 @@ return function(client, send_ready)
 
   return {
     render = render,
+    reset = function()
+      expanded_children, limits = {}, {}
+      history = util.value_history()
+      prompt_func, prompt_fill = nil, nil
+    end,
     cancel_edit = function()
       prompt_func, prompt_fill = nil, nil
     end,

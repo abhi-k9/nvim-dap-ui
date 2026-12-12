@@ -52,7 +52,7 @@ describe("watches element", function()
         }),
       },
     })
-    client.request.scopes({ frameId = 1 })
+    client.emit("scopes", { frameId = 1 })
     watches = Watches(client)
     buf = watches.buffer()
     watches.render()
@@ -94,13 +94,13 @@ describe("watches element", function()
     local highlights = tests.util.get_highlights(buf)
     assert.same({
       { "DapUIWatchesValue", 0, 0, 0, 3 },
-      { "DapUIModifiedValue", 0, 8, 0, 17 },
+      { "DapUIValue", 0, 8, 0, 17 },
       { "DapUIWatchesValue", 1, 0, 1, 3 },
       { "DapUIType", 1, 10, 1, 16 },
-      { "DapUIModifiedValue", 1, 19, 1, 20 },
+      { "DapUIValue", 1, 19, 1, 20 },
       { "DapUIWatchesValue", 2, 0, 2, 3 },
       { "DapUIType", 2, 6, 2, 11 },
-      { "DapUIModifiedValue", 2, 14, 2, 23 },
+      { "DapUIValue", 2, 14, 2, 23 },
     }, highlights)
   end)
 
@@ -122,7 +122,7 @@ describe("watches element", function()
       assert.same({
         { "DapUIWatchesValue", 0, 0, 0, 3 },
         { "DapUIType", 0, 6, 0, 11 },
-        { "DapUIModifiedValue", 0, 14, 0, 23 },
+        { "DapUIValue", 0, 14, 0, 23 },
         { "DapUIDecoration", 1, 1, 1, 2 },
         { "DapUIVariable", 1, 3, 1, 4 },
         { "DapUIType", 1, 5, 1, 11 },

@@ -22,7 +22,8 @@ local function auto_close(win_id, buf_id, orig_line, orig_text)
   api.nvim_create_autocmd({ "WinEnter", "TabClosed", "CursorMoved", "WinScrolled" }, {
     callback = function()
       if not api.nvim_win_is_valid(win_id) then
-        return
+        buf_wins[buf_id] = nil
+        return true
       end
       local cur_line = vim.fn.line(".")
       if
@@ -30,16 +31,15 @@ local function auto_close(win_id, buf_id, orig_line, orig_text)
         and orig_line == cur_line
         and vim.api.nvim_buf_get_lines(buf_id, cur_line - 1, cur_line, false)[1] == orig_text
       then
-        auto_close(win_id, buf_id, orig_line)
         return
       end
-      buf_wins[vim.api.nvim_get_current_buf()] = nil
+      buf_wins[buf_id] = nil
       local ok, error = pcall(api.nvim_win_close, win_id, true)
       if not ok then
         require("dapui.util").notify(error, vim.log.levels.DEBUG)
       end
+      return true
     end,
-    once = true,
     group = group,
   })
 end
@@ -51,21 +51,22 @@ function M.show()
   end
 
   local orig_line, orig_col = unpack(api.nvim_win_get_cursor(0))
-  orig_line = orig_line - 1
+  local original = vim.fn.getline(".")
+  local start = vim.fn.strdisplaywidth(original:sub(1, orig_col))
 
-  local line_content = vim.fn.getline("."):sub(orig_col + 1)
-  local content_width = vim.str_utfindex(line_content, "utf-32")
+  local line_content = original:sub(orig_col + 1)
+  local content_width = vim.fn.strdisplaywidth(line_content, start)
 
   if vim.fn.screencol() + content_width > vim.opt.columns:get() then
-    orig_col = 0
-    line_content = vim.fn.getline(".")
-    content_width = vim.str_utfindex(line_content, "utf-32")
+    orig_col, start = 0, 0
+    line_content = original
+    content_width = vim.fn.strdisplaywidth(line_content, start)
   end
 
   if
     content_width <= 0
     or content_width
-      < vim.fn.winwidth(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff - orig_col - 1
+      < vim.fn.winwidth(0) - vim.fn.getwininfo(vim.api.nvim_get_current_win())[1].textoff - start - 1
   then
     return
   end
@@ -73,14 +74,14 @@ function M.show()
   local extmarks = api.nvim_buf_get_extmarks(
     buffer,
     namespace,
-    { orig_line, 0 },
-    { orig_line, -1 },
+    { orig_line - 1, 0 },
+    { orig_line - 1, -1 },
     { details = true }
   )
 
   local win_opts = {
     relative = "cursor",
-    width = content_width,
+    width = math.min(vim.o.columns, content_width),
     height = 1,
     style = "minimal",
     border = "none",
@@ -98,6 +99,7 @@ function M.show()
   if window_id then
     hover_buf = api.nvim_win_get_buf(window_id)
     api.nvim_win_set_config(window_id, win_opts)
+    api.nvim_buf_clear_namespace(hover_buf, namespace, 0, -1)
     api.nvim_buf_set_lines(hover_buf, 0, -1, false, { line_content })
   else
     hover_buf = create_buffer(line_content)
@@ -127,12 +129,7 @@ function M.show()
     end
   end
 
-  auto_close(
-    window_id,
-    buffer,
-    orig_line,
-    api.nvim_buf_get_lines(buffer, orig_line - 1, orig_line, false)[1]
-  )
+  auto_close(window_id, buffer, orig_line, original)
 end
 
 return M

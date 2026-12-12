@@ -9,9 +9,11 @@ return function(client)
   ---@param frame dapui.types.StackFrame
   ---@param set_frame boolean Set the current frame of session to given frame
   function client_lib.jump_to_frame(frame, set_frame)
+    local context = client.variables.context()
     local opened = (function()
       local line = frame.line
-      local column = frame.column
+      -- DAP columns start at one. Neovim accepts a zero-based byte offset.
+      local column = math.max(0, (frame.column or 1) - 1)
       local source = frame.source
       if not source then
         return
@@ -20,13 +22,16 @@ return function(client)
       -- A positive reference identifies source the adapter can supply, such as
       -- generated code with no corresponding file in the workspace.
       if (source.sourceReference or 0) > 0 then
-        local buf = nio.api.nvim_create_buf(false, true)
         local response = client.request.source({ sourceReference = source.sourceReference })
-        if not response.content then
+        if client.variables.context() ~= context then
+          return
+        end
+        if not response or not response.content then
           util.notify("No source available for frame", vim.log.levels.WARN)
           return
         end
-        nio.api.nvim_buf_set_lines(buf, 0, 0, true, vim.split(response.content, "\n"))
+        local buf = nio.api.nvim_create_buf(false, true)
+        nio.api.nvim_buf_set_lines(buf, 0, -1, true, vim.split(response.content, "\n"))
         nio.api.nvim_set_option_value("bufhidden", "delete", { buf = buf })
         nio.api.nvim_set_option_value("modifiable", false, { buf = buf })
         return util.open_buf(buf, line, column)
@@ -39,23 +44,20 @@ return function(client)
 
       local path = source.path
 
-      if not column or column == 0 then
-        column = 1
-      end
-
       local bufnr = vim.uri_to_bufnr(
         util.is_uri(path) and path or vim.uri_from_fname(vim.fn.fnamemodify(path, ":p"))
       )
       nio.fn.bufload(bufnr)
       return util.open_buf(bufnr, line, column)
     end)()
-    if opened and set_frame then
+    if opened and set_frame and context == client.variables.context() then
       client.session._frame_set(frame)
     end
   end
 
   ---@param variable dapui.types.Variable
   function client_lib.set_variable(container_ref, variable, value)
+    local context = client.variables.context()
     local ok, err = pcall(function()
       -- setExpression takes an evaluable name in a frame. setVariable addresses
       -- a child by its display name and its parent's variablesReference.
@@ -79,24 +81,13 @@ return function(client)
         )
         return
       end
-      client.variables.refresh()
+      if context == client.variables.context() then
+        client.variables.refresh()
+      end
     end)
     if not ok then
       util.notify(util.format_error(err))
     end
-  end
-
-  local stop_count = 0
-  client.listen.stopped(function()
-    stop_count = stop_count + 1
-  end)
-  client.listen.initialized(function()
-    stop_count = 0
-  end)
-
-  ---@return integer: The number of times the debugger has stopped
-  function client_lib.step_number()
-    return stop_count
   end
 
   return client_lib

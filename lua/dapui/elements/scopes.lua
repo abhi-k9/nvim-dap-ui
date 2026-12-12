@@ -1,6 +1,5 @@
-local config = require("dapui.config")
 local util = require("dapui.util")
-local Canvas = require("dapui.render.canvas")
+local render = require("dapui.render")
 
 return function(client)
   local dapui = { elements = {} }
@@ -11,29 +10,19 @@ return function(client)
   --- Displays the available scopes and variables within them.
   ---
   --- Expand the Load more… row to display another page of children.
-  --- Set render.variable_page_size to 0 for a full fetch.
+  --- The default is 100 children. A full adapter response is cached and
+  --- paged locally. Set render.variable_page_size to 0 to show all children.
+  --- Enable render.show_previous to include prior values on changed rows.
+  --- Editing requires setExpression or setVariable support from the adapter.
   ---
   --- Mappings:
   --- - `edit`: Edit the value of a variable
   --- - `expand`: Toggle showing any children of variable.
   --- - `watch`: Add a variable with an evaluate name to Watches.
-  --- - `repl`: Send variable to REPL
+  --- - `repl`: Prefill the REPL with the evaluate name without submitting.
   dapui.elements.scopes = {}
 
-  -- The component signals this loop when scope data arrives or a row is
-  -- expanded. Build a fresh canvas so row mappings follow the visible tree.
-  local send_ready = util.create_render_loop(function()
-    dapui.elements.scopes.render()
-  end)
-
-  local scopes = require("dapui.components.scopes")(client, send_ready)
-
-  ---@nodoc
-  function dapui.elements.scopes.render()
-    local canvas = Canvas.new()
-    scopes.render(canvas)
-    canvas:render_buffer(dapui.elements.scopes.buffer(), config.element_mapping("scopes"))
-  end
+  render.bind("scopes", dapui.elements.scopes, client, require("dapui.components.scopes"))
 
   ---@nodoc
   dapui.elements.scopes.buffer = util.create_buffer("DAP Scopes", {

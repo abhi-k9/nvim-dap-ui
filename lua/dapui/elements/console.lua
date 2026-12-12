@@ -11,6 +11,7 @@ return function()
   --- The console window used by nvim-dap for the integrated terminal.
   dapui.elements.console = {}
 
+  local allocate = util.create_buffer("DAP Console", { filetype = "dapui_console" })
   local console_buf = -1
   local autoscroll = true
   ---@nodoc
@@ -18,7 +19,7 @@ return function()
     if nio.api.nvim_buf_is_valid(console_buf) then
       return console_buf
     end
-    console_buf = util.create_buffer("DAP Console", { filetype = "dapui_console" })()
+    console_buf = allocate()
     vim.keymap.set("n", "G", function()
       autoscroll = true
       vim.cmd("normal! G")
@@ -58,6 +59,10 @@ return function()
 
   function dapui.elements.console.float_defaults()
     return { width = 80, height = 20, enter = true }
+  end
+
+  function dapui.elements.console.dispose()
+    util.release_buffer(allocate)
   end
 
   return dapui.elements.console

@@ -190,4 +190,26 @@ describe("DAP client lifecycle", function()
     emit("before", s, 1)
     assert.equal(1, notifications)
   end)
+
+  it("drops responses from an earlier stop that reused a frame ID", function()
+    local s = session()
+    s.current_frame = { id = 4 }
+    local c = client(function()
+      return s
+    end)
+    local seqs = {}
+    c.on.scopes(function(args)
+      table.insert(seqs, args.seq)
+    end)
+    s.seq = 5
+    for _, cb in pairs(dap.listeners.before.event_stopped) do
+      cb(s, {})
+    end
+    for _, seq in ipairs({ 2, 5 }) do
+      for _, cb in pairs(dap.listeners.after.scopes) do
+        cb(s, nil, { scopes = {} }, { frameId = 4 }, seq)
+      end
+    end
+    assert.same({ 5 }, seqs)
+  end)
 end)

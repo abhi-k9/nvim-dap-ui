@@ -6,34 +6,43 @@ local M = {}
 local api = nio.api
 
 local render_tasks = {}
+local generation = 0
 
 function M.stop_render_tasks()
+  generation = generation + 1
   for _, task in ipairs(render_tasks) do
     task.cancel()
   end
   render_tasks = {}
 end
 
--- Each element gets one worker. Multiple requests to redraw set the same event,
--- including requests received while an adapter call has suspended the worker.
----@return function
-function M.create_render_loop(render)
-  local render_event = nio.control.event()
-
-  render_tasks[#render_tasks + 1] = nio.run(function()
+-- Start a worker only on the first visible redraw. Further requests coalesce
+-- while DAP is pending. A delayed callback from a previous setup cannot
+-- resurrect its worker after stop_render_tasks().
+function M.create_render_loop(render, visible)
+  local owner = generation
+  local event
+  local function worker()
     while true do
-      render_event.wait()
-      render_event.clear()
-      xpcall(render, function(msg)
-        local traceback = debug.traceback(msg, 1)
-        M.notify(("Rendering failed: %s"):format(traceback), vim.log.levels.WARN)
-      end)
+      event.wait()
+      event.clear()
+      if not visible or visible() then
+        xpcall(render, function(msg)
+          M.notify("Rendering failed: " .. debug.traceback(tostring(msg), 1), vim.log.levels.WARN)
+        end)
+      end
       nio.sleep(10)
     end
-  end)
-
+  end
   return function()
-    render_event.set()
+    if generation ~= owner or (visible and not visible()) then
+      return
+    end
+    if not event then
+      event = nio.control.event()
+      render_tasks[#render_tasks + 1] = nio.run(worker)
+    end
+    event.set()
   end
 end
 
@@ -47,27 +56,35 @@ function M.get_current_expr()
   return nio.fn.expand("<cexpr>")
 end
 
--- Return a getter so layouts and renderers share a buffer and can reacquire
--- it after :bwipeout. Named buffers may already exist when setup runs again.
+-- A name is a label, never evidence of ownership. bufnr(name) also matches
+-- ordinary files by substring. Only release buffers allocated by this getter.
+local owned = setmetatable({}, { __mode = "k" })
+
 function M.create_buffer(name, options)
-  local buf
-  return function()
-    if not buf then
-      buf = name ~= "" and nio.fn.bufnr(name) or -1
-    end
-    if nio.api.nvim_buf_is_valid(buf) then
+  local function get()
+    local buf = owned[get]
+    if buf and api.nvim_buf_is_loaded(buf) then
       return buf
     end
-    buf = nio.api.nvim_create_buf(true, true)
-    options = vim.tbl_extend("keep", options or {}, {
-      modifiable = false,
-      buflisted = false,
-    })
-    nio.api.nvim_buf_set_name(buf, name)
-    for opt, value in pairs(options) do
-      nio.api.nvim_set_option_value(opt, value, { buf = buf })
+    buf = api.nvim_create_buf(false, true)
+    owned[get] = buf
+    if name ~= "" then
+      -- Leave the scratch buffer unnamed if even our unique URI is taken.
+      pcall(api.nvim_buf_set_name, buf, ("dapui://%d/%s"):format(buf, name))
+    end
+    for opt, value in pairs(vim.tbl_extend("keep", options or {}, { modifiable = false })) do
+      api.nvim_set_option_value(opt, value, { buf = buf })
     end
     return buf
+  end
+  return get
+end
+
+function M.release_buffer(get)
+  local buf = owned[get]
+  owned[get] = nil
+  if buf and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype ~= "terminal" then
+    vim.api.nvim_buf_delete(buf, { force = true })
   end
 end
 
@@ -227,25 +244,31 @@ function M.pretty_name(path)
   return vim.fn.fnamemodify(path, ":t")
 end
 
-function M.format_error(error)
-  if vim.tbl_isempty(error.body or {}) then
-    return error.message
+function M.format_error(err)
+  if type(err) ~= "table" then
+    return tostring(err)
   end
-  if not error.body.error then
-    return error.body.message
+  local body = err.body or {}
+  local detail = body.error or {}
+  if type(detail) ~= "table" or not detail.format then
+    return body.message or err.message or "Unknown adapter error"
   end
-  local formatted = error.body.error.format
-  for name, val in pairs(error.body.error.variables or {}) do
-    formatted = string.gsub(formatted, "{" .. name .. "}", val)
-  end
-  return formatted
+  -- A table replacement preserves literal percentages and never interprets
+  -- one substituted value as a second template.
+  return (detail.format:gsub("{([^{}]+)}", detail.variables or {}))
 end
 
 function M.partial(func, ...)
-  local args = { ... }
+  local args = vim.F.pack_len(...)
   return function(...)
-    local final = vim.list_extend(args, { ... })
-    return func(unpack(final))
+    local final = {}
+    for i = 1, args.n do
+      final[i] = args[i]
+    end
+    for i = 1, select("#", ...) do
+      final[args.n + i] = select(i, ...)
+    end
+    return func(unpack(final, 1, args.n + select("#", ...)))
   end
 end
 
@@ -265,7 +288,7 @@ function M.send_to_repl(expression)
     local line = api.nvim_buf_get_lines(buf, row - 1, row, true)[1]
     -- Append to the editable prompt so the user can complete the expression
     -- before submitting it to the debugger.
-    local input = (line == "" and prompt or line) .. expression
+    local input = (line == "" and prompt or line) .. expression:gsub("\r?\n", " ")
     api.nvim_buf_set_lines(buf, row - 1, row, true, { input })
     api.nvim_win_set_cursor(win, { row, #input })
     vim.cmd("startinsert!")
@@ -274,6 +297,29 @@ end
 
 function M.send_to_watches(expression)
   require("dapui").elements.watches.add(expression)
+end
+
+-- Keep at most two snapshots. Repainting the same stop must not erase a
+-- change highlight or compare values from two different sessions.
+function M.value_history()
+  local last, before, current = nil, {}, {}
+  return function(context, key, value)
+    if last ~= context then
+      before = last and last.session == context.session and current or {}
+      last, current = context, {}
+    end
+    current[key] = value
+    if before[key] ~= value then
+      return before[key]
+    end
+  end
+end
+
+function M.with_previous(value, previous)
+  if config.render.show_previous and previous then
+    return value .. " (was " .. previous .. ")"
+  end
+  return value
 end
 
 function M.render_type(maybe_type)

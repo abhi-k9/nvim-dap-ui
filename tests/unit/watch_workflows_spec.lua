@@ -85,7 +85,7 @@ describe("watch workflows", function()
       },
     })
     local watches = Watches(client, function() end)
-    client.request.scopes({ frameId = 3 })
+    client.emit("scopes", { frameId = 3 })
     nio.sleep(1)
     watches.add("obj")
     watches.expand(1)
@@ -99,5 +99,57 @@ describe("watch workflows", function()
     nio.sleep(10)
     assert.same({ { variablesReference = 7, name = "count", value = "4" } }, requests)
     assert.same({ { expression = "obj", expanded = true } }, watches.get())
+  end)
+
+  it("rejects stale row actions and prompt submissions after a project switch", function()
+    config.setup({ persist_watches = true })
+    local watches = Watches(client, function() end)
+    watches.add("first")
+    local old = Canvas.new()
+    watches.render(old)
+    vim.cmd.cd(dir .. "/two")
+    watches.add("second")
+    old.mappings.remove[1][1]()
+    old.mappings.edit[1][1]()
+    old.prompt.callback("obsolete")
+    assert.same(
+      { { expression = "second", expanded = false } },
+      Store.load(Store.path(dir .. "/two"))
+    )
+    vim.cmd.cd(dir .. "/one")
+    assert.equal("first", watches.get()[1].expression)
+  end)
+
+  nio.tests.it("caches manual watch values and shows changes across stops", function()
+    config.setup({ watch_refresh = "manual", render = { show_previous = true } })
+    client.shutdown()
+    local count = 0
+    client = mocks.client({
+      current_frame = { id = 3 },
+      requests = {
+        evaluate = function()
+          count = count + 1
+          return { result = tostring(count), variablesReference = 0 }
+        end,
+      },
+    })
+    local watches = Watches(client, function() end)
+    watches.add("n")
+    local function render()
+      local canvas = Canvas.new()
+      watches.render(canvas)
+      return canvas.lines[1]
+    end
+    assert.truthy(render():find("Refresh", 1, true))
+    assert.equal(0, count)
+    watches.refresh()
+    assert.truthy(render():find("n = 1", 1, true))
+    render()
+    assert.equal(1, count)
+    client.variables.refresh()
+    assert.truthy(render():find("Refresh", 1, true))
+    watches.refresh()
+    assert.truthy(render():find("n = 2 (was 1)", 1, true))
+    assert.equal(2, count)
   end)
 end)

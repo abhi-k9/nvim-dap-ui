@@ -6,7 +6,32 @@ local util = require("dapui.util")
 local config = require("dapui.config")
 local WindowLayout = require("dapui.windows.layout")
 
-local float_windows = {}
+local active_float
+local watching = {}
+local dummy_buf
+local compact
+
+function M.float()
+  return active_float
+end
+
+function M.visible(name)
+  if active_float and active_float.name == name then
+    return true
+  end
+  for _, layout in ipairs(M.layouts) do
+    for i, win in ipairs(layout.opened_wins) do
+      if
+        layout.win_states[i].id == name
+        and api.nvim_win_is_valid(win)
+        and api.nvim_win_get_buf(win) == layout.buffers[i]()
+      then
+        return true
+      end
+    end
+  end
+  return false
+end
 
 ---@type dapui.WindowLayout[]
 M.layouts = {}
@@ -71,14 +96,30 @@ local function force_buffers()
   end
 end
 
--- Resolve buffers lazily. A layout can reference an element registered after setup.
----@param element_buffers table<string, fun(): integer>
-function M.setup(element_buffers)
-  local dummy_buf = util.create_buffer("", {})
+function M.reset()
+  api.nvim_create_augroup("DapuiWindowsSetup", { clear = true })
+  if active_float then
+    active_float:close(true)
+  end
   for _, layout in ipairs(M.layouts) do
     layout:close()
   end
-  local layout_configs = config.layouts
+  if dummy_buf then
+    util.release_buffer(dummy_buf)
+  end
+end
+
+local function use_compact()
+  return config.compact_layouts ~= nil and vim.o.columns < config.compact_width
+end
+
+-- Resolve buffers lazily. A layout can reference an element registered after setup.
+---@param element_buffers table<string, fun(): integer>
+function M.setup(element_buffers, reopen)
+  M.reset()
+  dummy_buf = util.create_buffer("", {})
+  compact = use_compact()
+  local layout_configs = compact and config.compact_layouts or config.layouts
   M.layouts = {}
   for i, layout in ipairs(layout_configs) do
     local buffers = {}
@@ -94,8 +135,35 @@ function M.setup(element_buffers)
     end
     M.layouts[i] = M.area_layout(layout.size, layout.position, layout.elements, buffers)
   end
+  local group = api.nvim_create_augroup("DapuiWindowsSetup", {})
+  if config.compact_layouts and reopen then
+    api.nvim_create_autocmd("VimResized", {
+      group = group,
+      callback = function()
+        if compact == use_compact() then
+          return
+        end
+        local opened = {}
+        for i, layout in ipairs(M.layouts) do
+          if layout:is_open() then
+            opened[i] = true
+          end
+        end
+        local all_open = vim.tbl_count(opened) == #M.layouts and #M.layouts > 0
+        M.setup(element_buffers, reopen)
+        if all_open then
+          reopen()
+        else
+          for i = #M.layouts, 1, -1 do
+            if opened[i] then
+              reopen(i)
+            end
+          end
+        end
+      end,
+    })
+  end
   if config.force_buffers then
-    local group = api.nvim_create_augroup("DapuiWindowsSetup", {})
     api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave" }, {
       callback = force_buffers,
       group = group,
@@ -110,9 +178,14 @@ end
 
 ---@param element dapui.Element
 function M.open_float(name, element, position, settings)
-  if float_windows[name] then
-    float_windows[name]:jump_to()
-    return float_windows[name]
+  if active_float then
+    if active_float.name == name then
+      active_float:jump_to()
+      return active_float
+    end
+    if not active_float:close(true) then
+      return
+    end
   end
   local buf = element.buffer()
   if type(settings) == "function" then
@@ -135,7 +208,7 @@ function M.open_float(name, element, position, settings)
       if not width then
         width = 0
         for _, line in ipairs(lines) do
-          width = math.max(width, vim.str_utfindex(line, "utf-32"))
+          width = math.max(width, vim.fn.strdisplaywidth(line))
         end
       end
 
@@ -151,48 +224,89 @@ function M.open_float(name, element, position, settings)
       position.col = (screen_w - width) / 2
     end
 
-    if width <= 0 or height <= 0 then
-      return
-    end
     float_win:resize(width, height, position)
   end
 
-  nio.api.nvim_buf_attach(buf, true, {
-    on_lines = function()
-      if not vim.api.nvim_win_is_valid(float_win.win_id) then
-        return true
-      end
-      resize()
-    end,
-  })
+  -- Keep a single resize listener per buffer, even when a float is opened
+  -- and closed repeatedly without any intervening text changes.
+  float_win.resize_content = resize
+  if not watching[buf] then
+    watching[buf] = nio.api.nvim_buf_attach(buf, false, {
+      on_lines = function()
+        if active_float and active_float:get_buf() == buf then
+          active_float.resize_content()
+        end
+      end,
+      on_detach = function()
+        watching[buf] = nil
+      end,
+    })
+  end
   -- In case render doesn't trigger on_lines
   resize()
 
-  util.apply_mapping(config.floating.mappings["close"], "<Cmd>q<CR>", buf)
-  local close_cmd = "lua require('dapui.windows').close_float('" .. name .. "')"
-  vim.cmd("au WinEnter,CursorMoved * ++once " .. close_cmd)
-  vim.cmd("au WinClosed " .. float_win.win_id .. " ++once " .. close_cmd)
-  float_windows[name] = float_win
+  float_win.name = name
+  active_float = float_win
+  local group = api.nvim_create_augroup("DapUIFloat", { clear = true })
+  local previous = {}
+  local function dismiss()
+    if api.nvim_get_current_win() == float_win.win_id then
+      float_win:close(true)
+    end
+  end
+  -- Mappings are buffer-local even if the element is also in a sidebar.
+  -- Preserve any custom mapping that occupied a temporary close key.
+  api.nvim_buf_call(buf, function()
+    for _, key in ipairs(config.floating.mappings.close) do
+      local map = vim.fn.maparg(key, "n", false, true)
+      previous[key] = map.buffer == 1 and map or false
+      vim.keymap.set("n", key, dismiss, { buffer = buf, nowait = true })
+    end
+  end)
+  float_win:listen("close", function()
+    active_float = nil
+    api.nvim_clear_autocmds({ group = group })
+    if element.on_close then
+      element.on_close()
+    end
+    if api.nvim_buf_is_loaded(buf) then
+      api.nvim_buf_call(buf, function()
+        for key, map in pairs(previous) do
+          if vim.fn.maparg(key, "n", false, true).callback == dismiss then
+            vim.keymap.del("n", key, { buffer = buf })
+            if map then
+              vim.fn.mapset("n", false, map)
+            end
+          end
+        end
+      end)
+    end
+  end)
+  api.nvim_create_autocmd({ "WinEnter", "CursorMoved" }, {
+    group = group,
+    callback = function()
+      float_win:close(false)
+    end,
+  })
+  api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    pattern = tostring(float_win.win_id),
+    once = true,
+    callback = function()
+      if not float_win.closed then
+        float_win:finish(buf)
+      end
+    end,
+  })
   if settings.enter then
     float_win:jump_to()
   end
   return float_win
 end
 
-function M.close_float(element_name)
-  if float_windows[element_name] == nil then
-    return
-  end
-  local win = float_windows[element_name]
-  local closed = win:close(false)
-  -- A focused float can stay open for interaction. Retry dismissal when the
-  -- user changes windows or closes it through Neovim.
-  if not closed then
-    local close_cmd = "lua require('dapui.windows').close_float('" .. element_name .. "')"
-    vim.cmd("au WinEnter * ++once " .. close_cmd)
-    vim.cmd("au WinClosed " .. win.win_id .. " ++once " .. close_cmd)
-  else
-    float_windows[element_name] = nil
+function M.close_float(name)
+  if active_float and active_float.name == name then
+    return active_float:close(false)
   end
 end
 

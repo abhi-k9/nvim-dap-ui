@@ -7,7 +7,8 @@
 ---@field condition? string
 ---@field logMessage? string
 ---@field hitCondition? string
----@field state dapui.types.DAPBreakpointState
+---@field state? dapui.types.DAPBreakpointState
+---@field mark? integer Source extmark while this breakpoint is disabled
 
 ---@class dapui.types.DAPBreakpointState
 ---@field verified boolean If true, the breakpoint could be set (but not necessarily at the desired location).

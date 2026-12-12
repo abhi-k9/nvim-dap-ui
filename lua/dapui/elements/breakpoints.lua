@@ -1,5 +1,4 @@
-local config = require("dapui.config")
-local Canvas = require("dapui.render.canvas")
+local render = require("dapui.render")
 local util = require("dapui.util")
 
 ---@param client dapui.DAPClient
@@ -10,7 +9,12 @@ return function(client)
   ---@class dapui.elements.breakpoints
   ---@toc_entry Breakpoints
   ---@text
-  --- Lists all breakpoints currently set.
+  --- Lists source breakpoints, including disabled entries and rejection
+  --- messages from the adapter. Disabled entries follow source edits.
+  ---
+  --- Set persist_breakpoints to true to save positions, conditions, log
+  --- messages and enabled state for each file in the project. Files are
+  --- restored when opened. State lives under stdpath("state")/dapui/breakpoints/.
   ---
   --- Mappings:
   --- - `open`: Jump to the location the breakpoint is set
@@ -22,19 +26,12 @@ return function(client)
     allow_without_session = true,
   }
 
-  local send_ready = util.create_render_loop(function()
-    dapui.elements.breakpoints.render()
-  end)
-
-  -- Keep the component across redraws so disabled breakpoints survive a new canvas.
-  local breakpoints = require("dapui.components.breakpoints")(client, send_ready)
-
-  ---@nodoc
-  function dapui.elements.breakpoints.render()
-    local canvas = Canvas.new()
-    breakpoints.render(canvas)
-    canvas:render_buffer(dapui.elements.breakpoints.buffer(), config.element_mapping("breakpoints"))
-  end
+  render.bind(
+    "breakpoints",
+    dapui.elements.breakpoints,
+    client,
+    require("dapui.components.breakpoints")
+  )
 
   ---@nodoc
   dapui.elements.breakpoints.buffer = util.create_buffer("DAP Breakpoints", {

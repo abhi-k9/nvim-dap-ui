@@ -81,3 +81,27 @@ describe("checking round", function()
     assert.equal(1, util.round(0.5))
   end)
 end)
+
+describe("reusable callbacks and adapter messages", function()
+  it("never carries arguments over from earlier calls", function()
+    local cb = util.partial(function(...)
+      return vim.F.pack_len(...)
+    end, 1, nil)
+    cb("old")
+    assert.same({ [1] = 1, [3] = "new", n = 3 }, cb("new"))
+  end)
+  it("preserves percentages, braces and literal placeholder names", function()
+    local err = {
+      body = {
+        error = {
+          format = "Bad {a.b} {other}",
+          variables = {
+            ["a.b"] = "100% {other}",
+            other = "OK",
+          },
+        },
+      },
+    }
+    assert.equal("Bad 100% {other} OK", util.format_error(err))
+  end)
+end)

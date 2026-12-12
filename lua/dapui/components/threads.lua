@@ -4,8 +4,9 @@ local frame_renderer = require("dapui.components.frames")
 ---@param client dapui.DAPClient
 ---@param send_ready function
 return function(client, send_ready)
+  local listen = client.on or client.listen
   ---@type dapui.types.Thread[] | nil
-  local _threads = nil
+  local _threads, owner_session, latest_seq
 
   -- nvim-dap owns the thread table for each session. A new table, frame or
   -- execution event ends the lifetime of any fallback stackTrace responses.
@@ -13,27 +14,40 @@ return function(client, send_ready)
   local function invalidate()
     context = nil
   end
-  client.listen.stopped(invalidate)
-  client.listen.continued(invalidate)
-  client.listen.thread(invalidate)
-  client.listen.invalidated(function()
+  listen.stopped(invalidate)
+  listen.continued(function()
+    invalidate()
+    if not client.session or not client.session.current_frame then
+      send_ready()
+    end
+  end)
+  listen.thread(invalidate)
+  listen.invalidated(function()
     invalidate()
     send_ready()
   end)
-  client.listen.threads(function(args)
+  listen.threads(function(args)
+    if args.error or not args.response then
+      return
+    end
+    if owner_session == client.session and latest_seq and args.seq and args.seq < latest_seq then
+      return
+    end
     invalidate()
+    latest_seq = args.seq
     _threads = args.response.threads
+    owner_session = client.session
   end)
-  client.listen.scopes(send_ready)
+  listen.scopes(send_ready)
 
   local on_exit = function()
-    _threads = nil
+    _threads, owner_session = nil, nil
     invalidate()
     send_ready()
   end
-  client.listen.terminated(on_exit)
-  client.listen.exited(on_exit)
-  client.listen.disconnect(on_exit)
+  listen.terminated(on_exit)
+  listen.exited(on_exit)
+  listen.disconnect(on_exit)
 
   -- This component owns redraws for the whole stack, including its frame rows.
   local render_frames = frame_renderer(client)
@@ -42,15 +56,23 @@ return function(client, send_ready)
     ---@param canvas dapui.Canvas
     render = function(canvas, indent)
       -- In case threads are wiped during render
-      local threads = _threads
       local session = client.session
-      if not threads or not session then
+      if not session then
+        return
+      end
+      local threads = session == owner_session and _threads or session.threads
+      if not threads or not session.current_frame then
         return
       end
 
       local frame, session_threads = session.current_frame, session.threads
-      if not context or context.frame ~= frame or context.threads ~= session_threads then
-        context = { frame = frame, threads = session_threads, frames = {} }
+      if
+        not context
+        or context.session ~= session
+        or context.frame ~= frame
+        or context.threads ~= session_threads
+      then
+        context = { session = session, frame = frame, threads = session_threads, frames = {} }
       end
       local owner = context
       -- stackTrace can yield. Check ownership after each thread before the
@@ -58,10 +80,11 @@ return function(client, send_ready)
       local function current()
         local active = client.session
         return context == owner
-          and active
+          and active == session
           and active.current_frame == frame
           and active.threads == session_threads
       end
+      canvas:guard(current)
       indent = indent or 0
 
       ---@param thread dapui.types.Thread

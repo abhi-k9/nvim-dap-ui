@@ -19,16 +19,16 @@ local function create_opts(content_width, content_height, position, title)
   end
   -- Reserve space for the border and shift the float back onto the editor
   -- when opening near its bottom or right edge.
-  local height = math.min(content_height, max_height - 2)
-  local width = math.min(content_width, max_width - 2)
+  local height = math.max(1, math.min(content_height, max_height - 2, vim.o.lines - 2))
+  local width = math.max(1, math.min(content_width, max_width - 2, vim.o.columns - 2))
 
   local row = line_no + math.min(0, vim.o.lines - (height + line_no + 3))
   local col = col_no + math.min(0, vim.o.columns - (width + col_no + 3))
 
   return {
     relative = "editor",
-    row = row,
-    col = col,
+    row = math.max(0, math.floor(row)),
+    col = math.max(0, math.floor(col)),
     anchor = "NW",
     width = width,
     height = height,
@@ -92,6 +92,14 @@ function Float:close(force)
     self.closed = false
     return false
   end
+  self:finish(buf)
+  return true
+end
+
+-- WinClosed also fires while the window is still valid. External closes
+-- should only notify listeners, never try to close that window recursively.
+function Float:finish(buf)
+  self.closed = true
   local listeners = self.listeners.close
   self.listeners.close = {}
   for _, listener in ipairs(listeners) do

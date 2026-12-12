@@ -1,0 +1,67 @@
+local ui = require("dapui")
+local dap = require("dap.breakpoints")
+local api = vim.api
+local mappings = require("dapui.tests.util").get_mappings
+local store = require("dapui.breakpoint_store")
+
+describe("project breakpoints", function()
+  local dir, file, path, source
+  before_each(function()
+    dir = vim.fn.tempname()
+    vim.fn.mkdir(dir .. "/.git", "p")
+    file = dir .. "/main.lua"
+    vim.fn.writefile({ "local a = 1", "return a" }, file)
+    vim.cmd.edit(file)
+    source = api.nvim_get_current_buf()
+    path = store.path(file)
+  end)
+  after_each(function()
+    ui.setup()
+    dap.clear()
+    if api.nvim_buf_is_valid(source) then
+      api.nvim_buf_delete(source, { force = true })
+    end
+    vim.fn.delete(dir, "rf")
+    vim.fn.delete(vim.fs.dirname(path), "rf")
+  end)
+
+  it("leaves source breakpoints in memory by default", function()
+    ui.setup()
+    dap.set({}, source, 1)
+    ui.setup()
+    assert.equal(0, vim.fn.filereadable(path))
+  end)
+
+  it("restores conditions, logpoints and disabled positions after reopening a file", function()
+    ui.setup({ persist_breakpoints = true })
+    dap.set({ condition = "a == 1", hit_condition = "3" }, source, 1)
+    dap.set({ log_message = "a={a}" }, source, 2)
+    ui.open(1)
+    local pane = ui.elements.breakpoints
+    mappings(pane.buffer()).t(5)
+    assert.equal(1, #dap.get(source)[source])
+    assert.equal(1, vim.fn.filereadable(path))
+    ui.close()
+    api.nvim_buf_delete(source, { force = true })
+    vim.cmd.edit(file)
+    source = api.nvim_get_current_buf()
+    local bp = dap.get(source)[source][1]
+    assert.equal("a == 1", bp.condition)
+    assert.equal("3", bp.hitCondition)
+    ui.open(1)
+    pane.render()
+    mappings(pane.buffer()).t(5)
+    assert.equal("a={a}", dap.get(source)[source][2].logMessage)
+    ui.setup({ persist_breakpoints = true })
+    assert.equal(2, #dap.get(source)[source])
+  end)
+
+  it("does not overwrite unreadable state when saving a buffer", function()
+    vim.fn.mkdir(vim.fs.dirname(path), "p")
+    vim.fn.writefile({ "bad json" }, path)
+    ui.setup({ persist_breakpoints = true })
+    dap.set({}, source, 1)
+    ui.setup()
+    assert.same({ "bad json" }, vim.fn.readfile(path))
+  end)
+end)

@@ -18,7 +18,21 @@ M.namespace = api.nvim_create_namespace("dapui")
 local Canvas = {}
 
 ---@type dapui.Action[]
-local all_actions = { "expand", "open", "remove", "edit", "repl", "toggle", "watch" }
+local all_actions = {
+  "expand",
+  "open",
+  "remove",
+  "edit",
+  "repl",
+  "toggle",
+  "watch",
+  "yank",
+  "yank_expression",
+  "expand_all",
+  "collapse_all",
+  "filter",
+  "refresh",
+}
 
 ---@return dapui.Canvas
 function Canvas:new()
@@ -32,6 +46,8 @@ function Canvas:new()
     mappings = mappings,
     prompt = nil,
     valid = true,
+    guards = {},
+    actions = {},
     expand_lines = config.expand_lines,
   }
   setmetatable(canvas, self)
@@ -55,7 +71,7 @@ function Canvas:write(text, opts)
     text = tostring(text)
   end
   opts = opts or {}
-  local lines = vim.split(text, "[\r]?\n", { plain = false, trimempty = false })
+  local lines = text:find("\n", 1, true) and vim.split(text, "\r?\n") or { text }
   if #self.lines == 0 then
     self.lines = { "" }
   end
@@ -75,7 +91,7 @@ end
 
 function Canvas:line_width(line)
   line = line or self:length()
-  return #(self.lines[line] or "")
+  return vim.fn.strdisplaywidth(self.lines[line] or "")
 end
 
 --- Remove the last line from state
@@ -107,6 +123,78 @@ function Canvas:add_mapping(action, callback, opts)
   self.mappings[action][line][#self.mappings[action][line] + 1] = callback
 end
 
+-- A row can outlive its frame or project while a newer render waits on DAP.
+-- Check ownership both at publication time and when dispatching user input.
+function Canvas:guard(check)
+  self.guards[#self.guards + 1] = check
+end
+
+function Canvas:current()
+  if not self.valid then
+    return false
+  end
+  for _, check in ipairs(self.guards) do
+    if not check() then
+      return false
+    end
+  end
+  return true
+end
+
+function Canvas:add_yank(value, expression, opts)
+  local function yank(text)
+    vim.fn.setreg(vim.v.register, text, "v")
+  end
+  if value then
+    self:add_mapping("yank", function()
+      yank(value)
+    end, opts)
+  end
+  if expression then
+    self:add_mapping("yank_expression", function()
+      yank(expression)
+    end, opts)
+  end
+end
+
+-- Only filter the rows we have. Remap highlights and actions together so
+-- filtering never requests more pages or changes what a row operates on.
+function Canvas:filter(query)
+  if not query or query == "" then
+    return
+  end
+  local rows, lines, matches = {}, {}, {}
+  for i, line in ipairs(self.lines) do
+    if line:lower():find(query:lower(), 1, true) then
+      lines[#lines + 1] = line
+      rows[i] = #lines
+    end
+  end
+  for _, match in ipairs(self.matches) do
+    local row = rows[match[2][1]]
+    if row then
+      match[2][1] = row
+      matches[#matches + 1] = match
+    end
+  end
+  for action, mappings in pairs(self.mappings) do
+    local filtered = {}
+    for old, callbacks in pairs(mappings) do
+      if rows[old] then
+        filtered[rows[old]] = callbacks
+      end
+    end
+    self.mappings[action] = filtered
+  end
+  if #lines == 0 then
+    lines[1] = "No matches"
+  end
+  if self.prompt then
+    lines[#lines + 1] = ""
+  end
+  self.lines, self.matches = lines, matches
+end
+
 function Canvas:set_prompt(text, callback, opts)
   opts = opts or {}
   self.prompt = { text = text, callback = callback, fill = opts.fill }
@@ -121,7 +209,7 @@ end
 function Canvas:width()
   local width = 0
   for _, line in pairs(self.lines) do
-    width = width < #line and #line or width
+    width = math.max(width, vim.fn.strdisplaywidth(line))
   end
   return width
 end
@@ -130,75 +218,154 @@ function Canvas:set_expand_lines(value)
   self.expand_lines = value
 end
 
----Apply a render.canvas to a buffer
----@param buffer number
-function Canvas:render_buffer(buffer, action_keys)
-  if not self.valid then
-    return false
-  end
-  local success, _ = pcall(api.nvim_set_option_value, "modifiable", true, { buf = buffer })
-  if not success then
-    return false
-  end
-
-  -- Bind each action once per key. The cursor row selects the callbacks for
-  -- the item currently drawn there, including after a tree expands or folds.
-  for action, line_callbacks in pairs(self.mappings) do
-    util.apply_mapping(action_keys[action], function(line)
-      line = line or vim.fn.line(".")
-      local callbacks = line_callbacks[line]
+-- The keymaps and autocommands live as long as the buffer. Their dispatch
+-- table is replaced even for identical text, since frame references can change.
+local buffers = {}
+local function attach(buffer, keys)
+  local state = {}
+  buffers[buffer] = state
+  for _, action in ipairs(all_actions) do
+    util.apply_mapping(keys[action] or {}, function(line)
+      local canvas = state.canvas
+      if not canvas or not canvas:current() then
+        return
+      end
+      if canvas.actions[action] then
+        return canvas.actions[action]()
+      end
+      local callbacks = canvas.mappings[action][line or vim.fn.line(".")]
       if not callbacks then
         util.notify("No " .. action .. " action for current line", vim.log.levels.INFO)
         return
       end
-      for _, callback in pairs(callbacks) do
+      for _, callback in ipairs(callbacks) do
         callback()
       end
     end, buffer, action)
   end
+  api.nvim_create_autocmd("BufWipeout", {
+    buffer = buffer,
+    once = true,
+    callback = function()
+      buffers[buffer] = nil
+    end,
+  })
+  api.nvim_create_autocmd({ "CursorMoved", "WinScrolled" }, {
+    buffer = buffer,
+    callback = function()
+      if state.scheduled or not state.canvas or not state.canvas.expand_lines then
+        return
+      end
+      state.scheduled = true
+      vim.schedule(function()
+        state.scheduled = false
+        if buffers[buffer] == state and api.nvim_get_current_buf() == buffer then
+          require("dapui.render.line_hover").show()
+        end
+      end)
+    end,
+  })
+  api.nvim_create_autocmd("ExitPre", {
+    buffer = buffer,
+    callback = function()
+      if state.canvas and state.canvas.prompt then
+        vim.bo[buffer].modified = false
+      end
+    end,
+  })
+  return state
+end
 
-  local lines = self.lines
-  local matches = self.matches
-  api.nvim_buf_clear_namespace(buffer, M.namespace, 0, -1)
-  api.nvim_buf_set_lines(buffer, 0, #lines, false, lines)
-  local last_line = vim.fn.getbufinfo(buffer)[1].linecount
-  if last_line > #lines then
-    api.nvim_buf_set_lines(buffer, #lines, last_line, false, {})
+-- Repaint from the first changed row. A text edit outside the renderer
+-- (for example a prompt submission) invalidates the saved prefix.
+local function repaint(buffer, canvas, previous)
+  local lines, matches = canvas.lines, canvas.matches
+  local first = 1
+  if previous then
+    while lines[first] and lines[first] == previous.lines[first] do
+      first = first + 1
+    end
+    local old = previous.matches
+    for i = 1, math.max(#matches, #old) do
+      local a, b = matches[i], old[i]
+      if
+        not a
+        or not b
+        or a[1] ~= b[1]
+        or a[2][1] ~= b[2][1]
+        or a[2][2] ~= b[2][2]
+        or a[2][3] ~= b[2][3]
+      then
+        first = math.min(first, a and a[2][1] or math.huge, b and b[2][1] or math.huge)
+        break
+      end
+    end
+    if first > #lines and first > #previous.lines then
+      return
+    end
   end
-  for _, match in pairs(matches) do
+  api.nvim_buf_clear_namespace(buffer, M.namespace, first - 1, -1)
+  api.nvim_buf_set_lines(
+    buffer,
+    first - 1,
+    -1,
+    false,
+    first == 1 and lines or vim.list_slice(lines, first)
+  )
+  for _, match in ipairs(matches) do
     local pos = match[2]
-    pcall(
-      api.nvim_buf_set_extmark,
-      buffer,
-      M.namespace,
-      pos[1] - 1,
-      (pos[2] or 1) - 1,
-      { end_col = pos[3] and (pos[2] + pos[3] - 1), hl_group = match[1] }
-    )
+    if pos[1] >= first then
+      api.nvim_buf_set_extmark(
+        buffer,
+        M.namespace,
+        pos[1] - 1,
+        pos[2] - 1,
+        { end_col = pos[2] + pos[3] - 1, hl_group = match[1] }
+      )
+    end
   end
-  if self.expand_lines then
-    local group = api.nvim_create_augroup(
-      "DAPUIExpandLongLinesFor" .. vim.fn.bufname(buffer):gsub("DAP ", ""),
-      { clear = true }
-    )
-    api.nvim_create_autocmd({ "CursorMoved", "WinScrolled" }, {
-      buffer = buffer,
-      group = group,
-      callback = function()
-        vim.schedule(require("dapui.render.line_hover").show)
-      end,
-    })
+end
+
+-- Prompt buffers submit a single line. Escape backslashes only in multiline
+-- edits so a normal expression such as a Windows path is passed through.
+local function escape(text)
+  return (text:gsub("\\", "\\\\"):gsub("\n", "\\n"))
+end
+
+local function unescape(text)
+  return (text:gsub("\\([\\n])", { n = "\n", ["\\"] = "\\" }))
+end
+
+function Canvas:render_buffer(buffer, action_keys)
+  if not self:current() or not api.nvim_buf_is_loaded(buffer) then
+    return false
   end
+  local state = buffers[buffer] or attach(buffer, action_keys)
+  local previous = state.canvas
+  state.canvas = self
+  if
+    state.tick ~= api.nvim_buf_get_changedtick(buffer)
+    or (previous and previous.prompt and previous.prompt.fill)
+    or (previous and (not previous.prompt) ~= not self.prompt)
+  then
+    previous = nil
+  end
+  api.nvim_set_option_value("modifiable", true, { buf = buffer })
+  local lines = self.lines
+  repaint(buffer, self, previous)
   if self.prompt then
     api.nvim_set_option_value("buftype", "prompt", { buf = buffer })
     vim.fn.prompt_setprompt(buffer, self.prompt.text)
+    local multiline = self.prompt.fill and self.prompt.fill:find("\n", 1, true)
     vim.fn.prompt_setcallback(buffer, function(value)
       vim.cmd("stopinsert")
-      self.prompt.callback(value)
+      if self:current() then
+        self.prompt.callback(multiline and unescape(value) or value)
+      end
     end)
     if self.prompt.fill then
       -- The prompt owns the last line. Keep rendered rows and their mappings in place.
-      local text = self.prompt.text .. self.prompt.fill
+      local text = self.prompt.text .. (multiline and escape(self.prompt.fill) or self.prompt.fill)
       local row = #lines
       if row == 0 or lines[row] ~= "" then
         row = row + 1
@@ -221,24 +388,36 @@ function Canvas:render_buffer(buffer, action_keys)
       end
     end
     api.nvim_set_option_value("modified", false, { buf = buffer })
-    local group = api.nvim_create_augroup("DAPUIPromptSetUnmodified" .. buffer, {})
-    api.nvim_create_autocmd({ "ExitPre" }, {
-      buffer = buffer,
-      group = group,
-      callback = function()
-        api.nvim_set_option_value("modified", false, { buf = buffer })
-      end,
-    })
   else
     api.nvim_set_option_value("modifiable", false, { buf = buffer })
     api.nvim_set_option_value("buftype", "nofile", { buf = buffer })
   end
+  state.tick = api.nvim_buf_get_changedtick(buffer)
   return true
 end
 
 --- @return dapui.Canvas
 function M.new()
   return Canvas:new()
+end
+
+-- Each element keeps its own query across redraws and discards it on setup.
+function M.filterable(element, redraw)
+  local query
+  function element.filter(text)
+    query = text
+    redraw()
+  end
+  return function(canvas)
+    canvas.actions.filter = function()
+      vim.ui.input({ prompt = "Filter rows: ", default = query or "" }, function(text)
+        if text ~= nil then
+          element.filter(text)
+        end
+      end)
+    end
+    canvas:filter(query)
+  end
 end
 
 return M

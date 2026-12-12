@@ -161,4 +161,26 @@ describe("breakpoints element", function()
     vim.ui.select, vim.ui.input = select_ui, input_ui
     assert(ok, err)
   end)
+
+  a.it("anchors a disabled breakpoint to its source line across edits", function()
+    local source = vim.fn.bufnr("test_a")
+    local key = tests.util.get_mappings(buf)
+    key.t(3)
+    vim.api.nvim_buf_set_lines(source, 0, 0, false, { "added" })
+    breakpoints.render()
+    assert.equal(" 4 line_a_3", vim.api.nvim_buf_get_lines(buf, 2, 3, false)[1])
+    key.t(3)
+    assert.equal(4, client.breakpoints.get_buf(source)[2].line)
+    local ns = vim.api.nvim_create_namespace("dapui.disabled")
+    assert.same({}, vim.api.nvim_buf_get_extmarks(source, ns, 0, -1, {}))
+  end)
+
+  a.it("shows the adapter's reason for rejecting a breakpoint", function()
+    require("dap.breakpoints").set_state(
+      vim.fn.bufnr("test_a"),
+      { line = 1, verified = false, message = "No executable code" }
+    )
+    breakpoints.render()
+    assert.equal("   Rejected: No executable code", vim.api.nvim_buf_get_lines(buf, 2, 3, false)[1])
+  end)
 end)

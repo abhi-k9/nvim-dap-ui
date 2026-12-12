@@ -53,7 +53,7 @@ function WindowLayout:open()
     return
   end
   local cur_win = api.nvim_get_current_win()
-  for i, _ in pairs(self.win_states) do
+  for i, _ in ipairs(self.win_states) do
     self.open_index(i)
     local get_buffer = self.buffers[i]
     local win_id = api.nvim_get_current_win()
@@ -124,9 +124,9 @@ function WindowLayout:resize(opts)
     end
   end
 
-  self.set_area_size(self.opened_wins[1], self.area_state.size)
+  self.set_area_size(self.opened_wins[1], math.max(1, self.area_state.size))
   local total_size = self:_total_size()
-  for i, win_state in pairs(self.win_states) do
+  for i, win_state in ipairs(self.win_states) do
     local win_size = opts.reset and win_state.init_size or win_state.size or 1
     win_size = util.round(win_size * total_size)
     if win_size == 0 then

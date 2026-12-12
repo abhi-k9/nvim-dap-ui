@@ -4,6 +4,12 @@ local dapui = {}
 ---@toc_entry Configuration Options
 
 ---@class dapui.Config
+---@field persist_breakpoints boolean Save source breakpoints for each project
+---@field watch_refresh "stop"|"manual" Refresh visible watches at a new stop
+--- or only on explicit refresh.
+---@field compact_layouts? dapui.Config.layout[] Use these layouts when the
+--- editor is narrower than compact_width. Omit to keep one layout list.
+---@field compact_width integer Switch to compact_layouts below this editor width
 ---@field persist_watches boolean Save watch expressions per project
 ---@field wrap boolean Whether or not to wrap UI text
 ---@field icons dapui.Config.icons
@@ -66,16 +72,17 @@ local dapui = {}
 ---@field disconnect string
 
 ---@class dapui.Config.render
----@field indent integer Default indentation size
+---@field show_previous boolean Show the previous value of changed variables and watches
+---@field indent integer Spaces per nesting level. Must be non-negative.
 ---@field max_type_length? integer Maximum number of characters to allow a type
---- name to fill before trimming
+--- name to fill before trimming. Use 0 to hide types or -1 for no limit.
 ---@field variable_page_size integer Children per variable page (0 disables paging)
 ---@field max_value_lines? integer Maximum number of lines to allow a value to
---- fill before trimming
+--- fill before trimming. Must be positive.
 ---@field sort_variables? fun(a: dapui.types.Variable, b: dapui.types.Variable):boolean Sorting function to determine
 --- render order of variables.
 
----@alias dapui.Action "expand"|"open"|"remove"|"edit"|"repl"|"toggle"|"watch"
+---@alias dapui.Action "expand"|"open"|"remove"|"edit"|"repl"|"toggle"|"watch"|"yank"|"yank_expression"|"expand_all"|"collapse_all"|"filter"|"refresh"
 
 ---@alias dapui.FloatingAction "close"
 
@@ -84,6 +91,9 @@ local dapui = {}
 local default_config = {
   wrap = false,
   persist_watches = false,
+  persist_breakpoints = false,
+  watch_refresh = "stop",
+  compact_width = 100,
   icons = { expanded = "", collapsed = "", current_frame = "" },
   mappings = {
     -- Use a table to apply multiple mappings
@@ -94,6 +104,12 @@ local default_config = {
     repl = "r",
     toggle = "t",
     watch = "w",
+    yank = "yv",
+    yank_expression = "ye",
+    expand_all = "zR",
+    collapse_all = "zM",
+    filter = "g/",
+    refresh = "gR",
   },
   element_mappings = {},
   expand_lines = true,
@@ -151,26 +167,58 @@ local default_config = {
     variable_page_size = 100,
     max_value_lines = 100, -- Can be integer or nil.
     indent = 1,
+    show_previous = false,
   },
 }
 
 local user_config = default_config
+
+local function integer(key, value, minimum)
+  assert(
+    type(value) == "number" and value % 1 == 0 and value >= minimum,
+    key .. " must be an integer >= " .. minimum
+  )
+end
+
+local function dimension(key, size)
+  assert(
+    type(size) == "number" and size > 0 and (size < 1 or size % 1 == 0),
+    key .. " must be a positive integer or a fraction between 0 and 1"
+  )
+end
 
 -- Normalize the string shorthand to the same { id, size } shape used by the
 -- layout code. A bare element receives an equal share of its layout.
 local function fill_elements(area)
   area = vim.deepcopy(area)
   local filled = {}
-  vim.validate("size", area.size, "number")
+  dimension("layout.size", area.size)
   vim.validate("elements", area.elements, "table")
-  vim.validate("position", area.position, "string")
+  assert(
+    vim.islist(area.elements) and #area.elements > 0,
+    "layout.elements must be a non-empty list"
+  )
+  assert(
+    vim.list_contains({ "top", "bottom", "left", "right" }, area.position),
+    "Invalid layout.position"
+  )
+  local sum = 0
   for i, element in ipairs(area.elements) do
     if type(element) == "string" then
       filled[i] = { id = element, size = 1 / #area.elements }
     else
+      vim.validate("layout element", element, "table")
       filled[i] = element
     end
+    local entry = filled[i]
+    assert(type(entry.id) == "string" and entry.id:match("%S"), "Invalid layout element id")
+    assert(
+      type(entry.size) == "number" and entry.size > 0 and entry.size <= 1,
+      "Invalid layout element size"
+    )
+    sum = sum + entry.size
   end
+  assert(math.abs(sum - 1) < 0.001, "Layout element sizes must sum to 1")
   area.elements = filled
   return area
 end
@@ -188,21 +236,49 @@ end
 dapui.config = {}
 
 local function validate_render(render)
-  local size = render.variable_page_size
-  assert(
-    type(size) == "number" and size >= 0 and size % 1 == 0,
-    "render.variable_page_size must be a non-negative integer"
-  )
+  integer("render.variable_page_size", render.variable_page_size, 0)
+  integer("render.indent", render.indent, 0)
+  if render.max_type_length ~= nil then
+    integer("render.max_type_length", render.max_type_length, -1)
+  end
+  if render.max_value_lines ~= nil then
+    integer("render.max_value_lines", render.max_value_lines, 1)
+  end
+  vim.validate("render.show_previous", render.show_previous, "boolean")
+  vim.validate("render.sort_variables", render.sort_variables, "function", true)
   return render
 end
 
 function dapui.config.setup(config)
   config = config or {}
-  local filled = vim.tbl_deep_extend("keep", config, default_config)
+  local filled = vim.deepcopy(vim.tbl_deep_extend("keep", config, default_config))
 
   validate_render(filled.render)
-  if config.layouts then
-    filled.layouts = config.layouts
+  for _, key in ipairs({
+    "persist_watches",
+    "persist_breakpoints",
+    "expand_lines",
+    "force_buffers",
+    "wrap",
+  }) do
+    vim.validate(key, filled[key], "boolean")
+  end
+  assert(
+    filled.watch_refresh == "stop" or filled.watch_refresh == "manual",
+    "Invalid watch_refresh"
+  )
+  integer("compact_width", filled.compact_width, 1)
+  for _, key in ipairs({ "max_width", "max_height" }) do
+    if filled.floating[key] ~= nil then
+      dimension("floating." .. key, filled.floating[key])
+    end
+  end
+  for _, key in ipairs({ "layouts", "compact_layouts" }) do
+    local layouts = config[key] or filled[key]
+    if layouts then
+      assert(vim.islist(layouts), key .. " must be a list")
+      filled[key] = vim.tbl_map(fill_elements, layouts)
+    end
   end
   filled.mappings = fill_mappings(filled.mappings)
 
@@ -213,9 +289,6 @@ function dapui.config.setup(config)
 
   filled.element_mappings = element_mappings
   filled.floating.mappings = fill_mappings(filled.floating.mappings)
-  for i, layout in ipairs(filled.layouts) do
-    filled.layouts[i] = fill_elements(layout)
-  end
 
   user_config = filled
   require("dapui.config.highlights").setup()

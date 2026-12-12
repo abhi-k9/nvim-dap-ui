@@ -1,201 +1,270 @@
 local config = require("dapui.config")
 local util = require("dapui.util")
 
-local partial = util.partial
-
 ---@class dapui.watches.Watch
 ---@field expression string
 ---@field expanded boolean
 
 ---@param client dapui.DAPClient
 return function(client, send_ready)
-  local running = false
-  client.listen.scopes(function()
-    running = true
-    send_ready()
-  end)
-  local on_exit = function()
-    running = false
-    send_ready()
-  end
-
-  client.listen.terminated(on_exit)
-  client.listen.exited(on_exit)
-  client.listen.disconnect(on_exit)
-
-  ---@type dapui.watches.Watch[]
-  local watches = {}
-  local editing
-  local rendered_exprs = {}
-  local rendered_step = client.lib.step_number()
+  local listen = client.on or client.listen
   local render_vars = require("dapui.components.variables")(client, send_ready)
-
-  local cwd, path, writable
   local store = config.persist_watches and require("dapui.watch_store")
+  local cwd, path, writable
+  local watches, editing = {}, nil
+  local revision = 0
+  local owner, results, manual = nil, {}, {}
+  local history = util.value_history()
 
   local function select_project()
     if not store then
       return
     end
-    -- Use the global cwd so switching windows with their own :lcd keeps the
-    -- same project watch list.
+    -- Window-local working directories do not change the shared watch list.
     local current = vim.fn.getcwd(-1, -1)
     if current == cwd then
       return
     end
     cwd = current
-    local project_path = store.path(cwd)
-    if project_path ~= path then
-      path = project_path
+    local project = store.path(cwd)
+    if project ~= path then
+      path = project
       watches, writable = store.load(path)
-      rendered_exprs, editing = {}, nil
-      render_vars.cancel_edit()
+      editing, results, manual = nil, {}, {}
+      history = util.value_history()
+      revision = revision + 1
+      render_vars.reset()
     end
   end
 
-  local function save()
-    if store and writable ~= false then
+  local function changed(save)
+    revision = revision + 1
+    if save and store and writable ~= false then
       store.save(path, watches)
     end
-  end
-
-  local function add_watch(value)
-    select_project()
-    if #value > 0 then
-      watches[#watches + 1] = {
-        expression = value,
-        expanded = false,
-      }
-      save()
-      send_ready()
-    end
-  end
-
-  local function edit_expr(new_value, index)
-    select_project()
-    local watch = index and watches[index] or editing
-    editing = nil
-    if watch and #new_value > 0 then
-      watch.expression = new_value
-      save()
-    end
     send_ready()
   end
 
-  local function remove_expr(expr_i)
+  local function add(value)
     select_project()
-    if watches[expr_i] == editing then
+    if value and #value > 0 then
+      watches[#watches + 1] = { expression = value, expanded = false }
+      changed(true)
+    end
+  end
+
+  local function edit(value, index)
+    select_project()
+    local watch = watches[index]
+    if not watch then
+      return
+    end
+    editing = nil
+    if value and #value > 0 then
+      -- Replace the entry so an in-flight result can never acquire a new label.
+      results[watch], manual[watch] = nil, nil
+      watches[index] = { expression = value, expanded = watch.expanded }
+      render_vars.cancel_edit()
+    end
+    changed(true)
+  end
+
+  local function remove(index)
+    select_project()
+    local watch = watches[index]
+    if not watch then
+      return
+    end
+    if watch == editing then
       editing = nil
     end
-    table.remove(watches, expr_i)
-    save()
-    send_ready()
+    render_vars.cancel_edit()
+    results[watch], manual[watch] = nil, nil
+    table.remove(watches, index)
+    changed(true)
   end
 
-  local function toggle_expression(expr_i)
+  local function toggle(index)
     select_project()
-    watches[expr_i].expanded = not watches[expr_i].expanded
-    send_ready()
+    local watch = watches[index]
+    if not watch then
+      return
+    end
+    watch.expanded = not watch.expanded
+    changed()
   end
 
-  return {
-    add = add_watch,
-    edit = edit_expr,
-    remove = remove_expr,
-    get = function()
-      select_project()
-      return vim.deepcopy(watches)
-    end,
-    expand = toggle_expression,
-    ---@param canvas dapui.Canvas
-    render = function(canvas)
-      select_project()
-      if not editing then
-        canvas:set_prompt("> ", add_watch)
-      else
-        canvas:set_prompt("> ", edit_expr, { fill = editing.expression })
-      end
+  local function reset()
+    owner, results, manual = nil, {}, {}
+    changed()
+  end
+  listen.scopes(send_ready)
+  listen.continued(reset)
+  listen.terminated(reset)
+  listen.exited(reset)
+  listen.disconnect(reset)
 
-      if vim.tbl_count(watches) == 0 then
-        canvas:write("No Expressions\n", { group = "DapUIWatchesEmpty" })
+  local function refresh()
+    select_project()
+    -- A refresh should also re-read expanded children, even if the adapter
+    -- reuses the same variable reference for a changed expression.
+    client.variables.refresh(send_ready)
+    owner, results, manual = client.variables.context(), {}, {}
+    for _, watch in ipairs(watches) do
+      manual[watch] = true
+    end
+    changed()
+  end
+
+  local function evaluate(context, watch)
+    if not context.frame then
+      return false, "No active frame"
+    end
+    if config.watch_refresh == "manual" and not manual[watch] then
+      return false, "Refresh to evaluate"
+    end
+    -- Cache successes and failures alike. A redraw or a row action should
+    -- never cause another evaluation of an unchanged expression at this stop.
+    local cached = results[watch]
+    if not cached then
+      local target = results
+      local ok, body = pcall(client.request.evaluate, {
+        context = "watch",
+        expression = watch.expression,
+        frameId = context.frame.id,
+      })
+      cached = { success = ok and body ~= nil, body = body }
+      target[watch] = cached
+    end
+    return cached.success, cached.body
+  end
+
+  local function render(canvas)
+    select_project()
+    local context = client.variables.context()
+    if context ~= owner then
+      owner, results, manual = context, {}, {}
+    end
+    local generation = revision
+    local function current()
+      select_project()
+      return revision == generation and context == client.variables.context()
+    end
+    canvas:guard(current)
+    canvas.actions.refresh = refresh
+    local function set_all(expanded)
+      for _, watch in ipairs(watches) do
+        watch.expanded = expanded
+      end
+      changed()
+    end
+    canvas.actions.expand_all = function()
+      set_all(true)
+    end
+    canvas.actions.collapse_all = function()
+      set_all(false)
+    end
+    if editing then
+      local index
+      for i, watch in ipairs(watches) do
+        if watch == editing then
+          index = i
+          break
+        end
+      end
+      canvas:set_prompt("> ", function(value)
+        if current() then
+          edit(value, index)
+        end
+      end, { fill = editing.expression })
+    else
+      canvas:set_prompt("> ", function(value)
+        if current() then
+          add(value)
+        end
+      end)
+    end
+    if #watches == 0 then
+      canvas:write("No Expressions\n", { group = "DapUIWatchesEmpty" })
+      return
+    end
+    for i, watch in ipairs(watches) do
+      local ok, response = evaluate(context, watch)
+      if not current() then
+        canvas.valid = false
         return
       end
-      local frame_id = client.session
-        and client.session.current_frame
-        and client.session.current_frame.id
-      local context = client.variables.context()
-      local step = client.lib.step_number()
-      for i, watch in ipairs(watches) do
-        local success, evaluated
-        if running then
-          success, evaluated = pcall(
-            client.request.evaluate,
-            { context = "watch", expression = watch.expression, frameId = frame_id }
-          )
-        else
-          success, evaluated = false, { message = "No active session" }
+      local first = canvas:length()
+      local value, group
+      canvas:write({
+        {
+          config.icons[watch.expanded and "expanded" or "collapsed"],
+          group = ok and "DapUIWatchesValue" or "DapUIWatchesError",
+        },
+        " " .. watch.expression,
+      })
+      if ok then
+        local type_name = util.render_type(response.type)
+        if #type_name > 0 then
+          canvas:write({ " ", { type_name, group = "DapUIType" } })
         end
-        -- evaluate can yield while the frame changes or the watch is removed.
-        -- Discard the canvas before it installs mappings for the old row.
-        if context ~= client.variables.context() or watch ~= watches[i] then
+        canvas:write(" = ")
+        local previous = history(context, watch, response.result)
+        group = previous and "DapUIModifiedValue" or "DapUIValue"
+        value = util.with_previous(response.result, previous)
+      else
+        canvas:write(": ")
+        group = "DapUIValue"
+        value = util.format_error(response)
+      end
+      for _, line in ipairs(util.format_value(canvas:line_width(), value)) do
+        canvas:write(line .. "\n", { group = group })
+      end
+      -- Both an expression and its result may span multiple rows.
+      for row = first, canvas:length() - 1 do
+        local opts = { line = row }
+        canvas:add_mapping("remove", function()
+          if current() then
+            remove(i)
+          end
+        end, opts)
+        canvas:add_mapping("edit", function()
+          if current() then
+            render_vars.cancel_edit()
+            editing = watch
+            changed()
+          end
+        end, opts)
+        canvas:add_yank(ok and response.result or nil, watch.expression, opts)
+        if ok then
+          canvas:add_mapping("expand", function()
+            if current() then
+              toggle(i)
+            end
+          end, opts)
+          canvas:add_mapping("repl", util.partial(util.send_to_repl, watch.expression), opts)
+        end
+      end
+      if ok and watch.expanded and (response.variablesReference or 0) > 0 then
+        render_vars.render(canvas, watch.expression, response, config.render.indent)
+        if not canvas:current() then
           canvas.valid = false
           return
         end
-        local prefix = config.icons[watch.expanded and "expanded" or "collapsed"]
-
-        canvas:write({
-          { prefix, group = success and "DapUIWatchesValue" or "DapUIWatchesError" },
-          " " .. watch.expression,
-        })
-
-        local value = ""
-        if not success then
-          watch.expanded = false
-          canvas:write(": ")
-          value = util.format_error(evaluated)
-        else
-          local eval_type = util.render_type(evaluated.type)
-          if #eval_type > 0 then
-            canvas:write({ " ", { eval_type, group = "DapUIType" } })
-          end
-          canvas:write(" = ")
-          value = evaluated.result
-        end
-        local val_start = canvas:line_width()
-        local var_group
-
-        if not success or rendered_exprs[i] == evaluated.result then
-          var_group = "DapUIValue"
-        else
-          var_group = "DapUIModifiedValue"
-        end
-
-        for _, line in ipairs(util.format_value(val_start, value)) do
-          canvas:write(line, { group = var_group })
-          canvas:add_mapping("remove", partial(remove_expr, i))
-          canvas:add_mapping("edit", function()
-            render_vars.cancel_edit()
-            editing = watch
-            send_ready()
-          end)
-          if success then
-            canvas:add_mapping("expand", partial(toggle_expression, i))
-            canvas:add_mapping("repl", partial(util.send_to_repl, watch.expression))
-          end
-          canvas:write("\n")
-        end
-
-        local var_ref = success and evaluated.variablesReference or 0
-        if watch.expanded and var_ref > 0 then
-          render_vars.render(canvas, watch.expression, evaluated, config.render.indent)
-        end
-        if rendered_step ~= step then
-          rendered_exprs[i] = evaluated.result
-        end
       end
-      if rendered_step ~= step then
-        rendered_step = step
-      end
+    end
+  end
+
+  return {
+    add = add,
+    edit = edit,
+    remove = remove,
+    expand = toggle,
+    refresh = refresh,
+    render = render,
+    get = function()
+      select_project()
+      return vim.deepcopy(watches)
     end,
   }
 end

@@ -8,6 +8,8 @@ local types = require("dapui.client.types")
 ---@class dapui.DAPClient
 ---@field request dapui.DAPRequestsClient
 ---@field listen dapui.DAPEventListenerClient
+---@field on dapui.DAPEventListenerClient Listeners scoped to the selected session and stop
+---@field visible? fun(name: string): boolean
 ---@field session? dapui.SessionProxy
 ---@field lib dapui.DAPClientLib
 ---@field variables dapui.VariableStore Cache of variable responses for the current stop
@@ -162,53 +164,79 @@ local function create_client(session_factory, breakpoints)
   local listener_prefix = "DAPClient" .. next_client_id .. ":"
   local listener_count = 0
   local listener_ids = {}
-  local listen = setmetatable({}, {
-    __index = function(_, event)
-      return function(listener, opts)
-        opts = opts or {}
-        local listeners
-        if opts.before then
-          listeners = dap.listeners.before
-        else
-          listeners = dap.listeners.after
-        end
-        local listener_id = listener_prefix .. tostring(listener_count)
-        listener_count = listener_count + 1
-        -- nvim-dap prefixes event listener keys with event_ and uses the bare
-        -- command for responses. The generated request table identifies commands.
-        local is_event = not types.request[event]
-        local key = is_event and "event_" .. event or event
-        listener_ids[#listener_ids + 1] = { key, listener_id }
+  -- The before/after command listeners both run when a response arrives.
+  -- Record the next outgoing sequence at stop boundaries to reject late
+  -- replies even when an adapter recycles frame IDs.
+  local boundary = setmetatable({}, { __mode = "k" })
+  local function listen_for(selected)
+    return setmetatable({}, {
+      __index = function(_, event)
+        return function(listener, opts)
+          opts = opts or {}
+          local listeners
+          if opts.before then
+            listeners = dap.listeners.before
+          else
+            listeners = dap.listeners.after
+          end
+          local listener_id = listener_prefix .. tostring(listener_count)
+          listener_count = listener_count + 1
+          -- nvim-dap prefixes event listener keys with event_ and uses the bare
+          -- command for responses. The generated request table identifies commands.
+          local is_event = not types.request[event]
+          local key = is_event and "event_" .. event or event
+          listener_ids[#listener_ids + 1] = { key, listener_id }
 
-        local wrap = function(inner)
-          listeners[key][listener_id] = function(session, ...)
-            if inner(session, ...) then
-              listeners[key][listener_id] = nil
+          local wrap = function(inner)
+            listeners[key][listener_id] = function(session, ...)
+              if selected and session ~= session_factory() then
+                return
+              end
+              if inner(session, ...) then
+                listeners[key][listener_id] = nil
+              end
             end
           end
-        end
 
-        if is_event then
-          wrap(function(_, ...)
-            return listener(...)
-          end)
-        else
-          wrap(function(session, err, body, req, req_seq)
-            if (request_seqs[session] or {})[req_seq] then
-              return
-            end
-            return listener({ error = err, response = body, request = req })
-          end)
+          if is_event then
+            wrap(function(session, ...)
+              if opts.boundary then
+                boundary[session] = session.seq
+              end
+              return listener(...)
+            end)
+          else
+            wrap(function(session, err, body, req, req_seq)
+              if (request_seqs[session] or {})[req_seq] then
+                return
+              end
+              if selected then
+                if req_seq and req_seq < (boundary[session] or 0) then
+                  return
+                end
+                if
+                  event == "scopes"
+                  and req
+                  and req.frameId
+                  and (not session.current_frame or session.current_frame.id ~= req.frameId)
+                then
+                  return
+                end
+              end
+              return listener({ error = err, response = body, request = req, seq = req_seq })
+            end)
+          end
         end
-      end
-    end,
-  })
+      end,
+    })
+  end
 
   local last_session, proxy
   local client = setmetatable({
     breakpoints = create_breakpoints_proxy(breakpoints, session_factory),
     request = request,
-    listen = listen,
+    listen = listen_for(false),
+    on = listen_for(true),
     shutdown = function()
       for _, listener in ipairs(listener_ids) do
         dap.listeners.before[listener[1]][listener[2]] = nil
@@ -228,6 +256,9 @@ local function create_client(session_factory, breakpoints)
       end
     end,
   })
+  for _, event in ipairs({ "initialized", "continued", "stopped" }) do
+    client.listen[event](function() end, { before = true, boundary = true })
+  end
   client.variables = require("dapui.client.variables")(client)
   client.lib = require("dapui.client.lib")(client)
   return client

@@ -36,4 +36,25 @@ describe("checking setup function", function()
       config.layouts[1].elements
     )
   end)
+
+  it("rejects invalid positions, IDs and limits without mutating the previous config", function()
+    config.setup()
+    for _, settings in ipairs({
+      { layouts = { { position = "corner", size = 10, elements = { "watches" } } } },
+      { layouts = { { position = "right", size = 0, elements = { "watches" } } } },
+      { layouts = { { position = "left", size = 10, elements = { "" } } } },
+      {
+        layouts = { { position = "bottom", size = 4, elements = { { id = "scopes", size = 2 } } } },
+      },
+      { render = { indent = -1 } },
+      { render = { max_value_lines = 0 } },
+      { render = { max_type_length = -2 } },
+      { render = { variable_page_size = 1.5 } },
+      { floating = { max_height = 0 } },
+      { watch_refresh = "sometimes" },
+    }) do
+      assert.False(pcall(config.setup, settings))
+    end
+    assert.equal(100, config.render.max_value_lines)
+  end)
 end)

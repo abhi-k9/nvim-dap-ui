@@ -8,6 +8,28 @@ local M = {}
 local active_buffer
 M.refresh_control_panel = function() end
 
+local list_id = "dapui_controls"
+local events = {
+  "continue",
+  "terminate",
+  "restart",
+  "disconnect",
+  "event_terminated",
+  "event_exited",
+  "event_stopped",
+  "threads",
+  "event_continued",
+}
+
+function M.reset()
+  active_buffer = nil
+  vim.api.nvim_create_augroup("DAPUIControls", { clear = true })
+  for _, event in ipairs(events) do
+    dap.listeners.after[event][list_id] = nil
+  end
+  M.refresh_control_panel = function() end
+end
+
 function M.enable_controls(element)
   local buffer = element.buffer()
   if active_buffer == buffer then
@@ -31,18 +53,6 @@ function M.enable_controls(element)
     end
   end
 
-  local list_id = "dapui_controls"
-  local events = {
-    "continue",
-    "terminate",
-    "restart",
-    "disconnect",
-    "event_terminated",
-    "event_exited",
-    "event_stopped",
-    "threads",
-    "event_continued",
-  }
   for _, event in ipairs(events) do
     dap.listeners.after[event][list_id] = M.refresh_control_panel
   end
