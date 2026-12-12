@@ -11,8 +11,9 @@ nvim-dap-ui                                                        *nvim-dap-ui*
   Watch Expressions...................................|dapui.elements.watches|
   Breakpoints.....................................|dapui.elements.breakpoints|
   Console.............................................|dapui.elements.console|
+  Evaluation Float......................................|dapui.elements.hover|
 
-A UI for nvim-dap which provides a good out of the box configuration.
+Inspect variables, watches, breakpoints and stack frames in nvim-dap.
 Supported Neovim versions are 0.12.x and 0.13.x. The minimum is 0.12.0.
 nvim-dap-ui is built on the idea of "elements". These elements are windows
 which provide different features.
@@ -22,7 +23,15 @@ desired.
 
 Elements can also be displayed temporarily in a floating window.
 
-See `:h dapui.setup()` for configuration options and defaults
+Run :checkhealth dapui to check dependencies and configured elements.
+See |dapui.setup()| for configuration options and defaults.
+
+With the default mappings, press g/ to filter loaded rows in a pane.
+Submit an empty query to reset. In Scopes, Watches and evaluation floats,
+yv copies the raw value and ye copies the expression when available.
+zR expands the displayed level and zM collapses the tree. Repeat zR to
+descend further. This keeps circular references from expanding forever.
+Use |dapui.select_session()| to switch between active sessions.
 
 To see API documentation and completions in LuaLS, include this plugin in
 your lazydev.nvim library.
@@ -44,13 +53,16 @@ There is a simple step by step guide here: https://github.com/mortepau/codicons.
 `setup`({user_config})
 
 
-Configure nvim-dap-ui
+Configure nvim-dap-ui. Call once before opening the UI. Repeating setup
+closes layouts, resets filters and replaces the plugin's listeners.
+Configuration is validated before the existing windows are closed.
 See also ~
 |dapui.Config|
 
 Default values:
 >lua
   {
+    compact_width = 100,
     controls = {
       element = "repl",
       enabled = true,
@@ -97,70 +109,92 @@ Default values:
         position = "left",
         size = 40
       }, {
-        elements = { {
-            id = "repl",
-            size = 0.5
-          }, {
-            id = "console",
-            size = 0.5
-          } },
+        elements = { "repl", "console" },
         position = "bottom",
         size = 10
       } },
     mappings = {
+      collapse_all = "zM",
       edit = "e",
       expand = { "<CR>", "<2-LeftMouse>" },
+      expand_all = "zR",
+      filter = "g/",
       open = "o",
+      refresh = "gR",
       remove = "d",
       repl = "r",
       toggle = "t",
-      watch = "w"
+      watch = "w",
+      yank = "yv",
+      yank_expression = "ye"
     },
+    persist_breakpoints = false,
     persist_watches = false,
     render = {
       indent = 1,
       max_value_lines = 100,
+      show_previous = false,
       variable_page_size = 100
     },
+    watch_refresh = "stop",
     wrap = false
   }
 <
 Parameters~
 {user_config?} `(dapui.Config)`
 
+                                                        *dapui.select_session()*
+`select_session`({id})
+
+Choose a root or child debug session and refresh the visible elements.
+Pass a session ID to skip the picker.
+Parameters~
+{id?} `(integer)`
+
+                                                                *dapui.filter()*
+`filter`({name}, {text})
+
+Limit an element to rows containing text, ignoring case. Pass an empty
+string to restore all loaded rows.
+Parameters~
+{name} `(string)` Element name
+{text} `(string)` Plain text to match
+
                                                         *dapui.FloatElementArgs*
 Fields~
-{width} `(integer)` Fixed width of window
-{height} `(integer)` Fixed height of window
-{enter} `(boolean)` Whether or not to enter the window after opening
-{title} `(string)` Title of window
-{position} `("center")` Position of floating window
+{width?} `(integer)` Fixed width of window
+{height?} `(integer)` Fixed height of window
+{enter?} `(boolean)` Whether or not to enter the window after opening
+{title?} `(string)` Title of window
+{position?} `("center")` Position of floating window
 
                                                          *dapui.float_element()*
 `float_element`({elem_name}, {args})
 
-Open a floating window containing the desired element.
+Open a floating window containing the desired element. The default close
+mappings q and <Esc> apply for the lifetime of the float.
 
 If no fixed dimensions are given, the window will expand to fit the contents
 of the buffer.
 Parameters~
-{elem_name} `(string)`
+{elem_name?} `(string)` Omit to pick an element
 {args?} `(dapui.FloatElementArgs)`
 
                                                                 *dapui.EvalArgs*
 Fields~
 {context} `(string)` Context to use for evaluate request, defaults to
-"hover". Hover requests should have no side effects, if you have errors
-with evaluation, try changing context to "repl". See the DAP specification
-for more details.
-{width} `(integer)` Fixed width of window
-{height} `(integer)` Fixed height of window
-{enter} `(boolean)` Whether or not to enter the window after opening
+"hover". Use "repl" only when you intend to run code. Evaluation can
+change the state of the program being debugged.
+{width?} `(integer)` Fixed width of window
+{height?} `(integer)` Fixed height of window
+{enter?} `(boolean)` Whether or not to enter the window after opening
 
                                                                   *dapui.eval()*
 `eval`({expr}, {args})
 
-Open a floating window containing the result of evaluating an expression
+Evaluate once in the selected frame. Repeating the same expression and
+context focuses its float. Closing it discards the result. If the frame
+or variables change, run eval again to request a new value.
 
 If no fixed dimensions are given, the window will expand to fit the contents
 of the buffer.
@@ -172,7 +206,7 @@ In characterwise Visual mode, uses the selected text and honors 'selection'.
                                                          *dapui.update_render()*
 `update_render`({update})
 
-Update the config.render settings and re-render windows
+Update config.render and redraw visible elements. Hidden panes refresh on open.
 Parameters~
 {update} `(dapui.Config.render)` Updated settings, from the `render` table of
 the config
@@ -186,7 +220,7 @@ Fields~
 
 Close one or all of the window layouts
 Parameters~
-{args?} `(dapui.CloseArgs)`
+{args?} `(dapui.CloseArgs|integer)` A table or a one-based layout index
 
                                                                 *dapui.OpenArgs*
 Fields~
@@ -199,7 +233,7 @@ Fields~
 Open one or all of the window layouts. After wiping the toolbar buffer,
 call open() directly to restore the controls in the replacement window.
 Parameters~
-{args?} `(dapui.OpenArgs)`
+{args?} `(dapui.OpenArgs|integer)` A table or a one-based layout index
 
                                                               *dapui.ToggleArgs*
 Fields~
@@ -211,7 +245,7 @@ Fields~
 
 Toggle one or all of the window layouts.
 Parameters~
-{args?} `(dapui.ToggleArgs)`
+{args?} `(dapui.ToggleArgs|integer)` A table or a one-based layout index
 
 dapui.elements                                                  *dapui.elements*
 
@@ -230,6 +264,9 @@ Fields~
 
                                                                  *dapui.Element*
 Fields~
+{redraw?} `(fun())` Request a coalesced redraw when visible
+{dispose?} `(fun())` Release element resources during setup
+{filter?} `(fun(text:string))` Filter visible rows
 {render} `(fun())` Triggers the element to refresh its buffer. Used when
 render settings have changed
 {buffer} `(fun(): integer)` Gets the current buffer for the element. The
@@ -254,6 +291,12 @@ dapui.config                                                      *dapui.config*
 
                                                                   *dapui.Config*
 Fields~
+{persist_breakpoints} `(boolean)` Save source breakpoints for each project
+{watch_refresh} `("stop"|"manual")` Refresh visible watches at a new stop
+or only on explicit refresh.
+{compact_layouts?} `(dapui.Config.layout[])` Use these layouts when the
+editor is narrower than compact_width. Omit to keep one layout list.
+{compact_width} `(integer)` Switch to compact_layouts below this editor width
 {persist_watches} `(boolean)` Save watch expressions per project
 {wrap} `(boolean)` Whether or not to wrap UI text
 {icons} `(dapui.Config.icons)`
@@ -323,18 +366,19 @@ Fields~
 
                                                            *dapui.Config.render*
 Fields~
-{indent} `(integer)` Default indentation size
+{show_previous} `(boolean)` Show the previous value of changed variables and watches
+{indent} `(integer)` Spaces per nesting level. Must be non-negative.
 {max_type_length?} `(integer)` Maximum number of characters to allow a type
-name to fill before trimming
+name to fill before trimming. Use 0 to hide types or -1 for no limit.
 {variable_page_size} `(integer)` Children per variable page (0 disables paging)
 {max_value_lines?} `(integer)` Maximum number of lines to allow a value to
-fill before trimming
+fill before trimming. Must be positive.
 {sort_variables?} `(fun(a: dapui.types.Variable, b: dapui.types.Variable):boolean)` Sorting function to determine
 render order of variables.
 
                                                                   *dapui.Action*
 Alias~
-`dapui.Action` → `"expand"|"open"|"remove"|"edit"|"repl"|"toggle"|"watch"`
+`dapui.Action` → `"expand"|"open"|"remove"|"edit"|"repl"|"toggle"|"watch"|"yank"|"yank_expression"|"expand_all"|"collapse_all"|"filter"|"refresh"`
 
                                                           *dapui.FloatingAction*
 Alias~
@@ -347,13 +391,16 @@ dapui.elements.scopes                                    *dapui.elements.scopes*
 Displays the available scopes and variables within them.
 
 Expand the Load more… row to display another page of children.
-Set render.variable_page_size to 0 for a full fetch.
+The default is 100 children. A full adapter response is cached and
+paged locally. Set render.variable_page_size to 0 to show all children.
+Enable render.show_previous to include prior values on changed rows.
+Editing requires setExpression or setVariable support from the adapter.
 
 Mappings:
 - `edit`: Edit the value of a variable
 - `expand`: Toggle showing any children of variable.
 - `watch`: Add a variable with an evaluate name to Watches.
-- `repl`: Send variable to REPL
+- `repl`: Prefill the REPL with the evaluate name without submitting.
 
 
 ==============================================================================
@@ -383,13 +430,27 @@ insert mode and you will see a prompt appear. Press enter to submit.
 
 Enable persist_watches to save expressions in order per Git root (or global
 working directory outside Git). Restored watches start collapsed.
+Use :cd to change projects. :lcd and :tcd keep the current watch list.
+Expression text is stored under stdpath("state")/dapui/watches/.
+
+The default "stop" mode evaluates visible expressions in the selected
+frame and caches their results until a stop, edit or invalidation.
+Set watch_refresh to "manual" to require gR or an explicit refresh.
+When editing multiline text, use \n for a line break and \\ for a
+literal backslash. Single-line edits are passed through unchanged.
 
 Mappings:
 
 - `expand`: Toggle showing the children of an expression.
 - `remove`: Remove the watched expression.
 - `edit`: Edit an expression or set the value of a child variable.
-- `repl`: Send expression to REPL
+- `repl`: Prefill the REPL with the expression.
+- `refresh`: Evaluate all watches in the current frame.
+
+                                              *dapui.elements.watches.refresh()*
+`refresh`()
+
+Evaluate visible watches again, including in manual mode.
 
                                                   *dapui.elements.watches.add()*
 `add`({expr})
@@ -410,6 +471,8 @@ Parameters~
 `remove`({index})
 
 Remove the chosen watch expression
+Parameters~
+{index} `(integer)`
 
                                                   *dapui.elements.watches.get()*
 `get`()
@@ -434,7 +497,12 @@ Parameters~
 ==============================================================================
 dapui.elements.breakpoints                          *dapui.elements.breakpoints*
 
-Lists all breakpoints currently set.
+Lists source breakpoints, including disabled entries and rejection
+messages from the adapter. Disabled entries follow source edits.
+
+Set persist_breakpoints to true to save positions, conditions, log
+messages and enabled state for each file in the project. Files are
+restored when opened. State lives under stdpath("state")/dapui/breakpoints/.
 
 Mappings:
 - `open`: Jump to the location the breakpoint is set
@@ -448,6 +516,15 @@ Mappings:
 dapui.elements.console                                  *dapui.elements.console*
 
 The console window used by nvim-dap for the integrated terminal.
+
+
+==============================================================================
+dapui.elements.hover                                      *dapui.elements.hover*
+
+Use |dapui.eval()| to evaluate in the selected frame. Press e on the
+expression to edit it, w to add a watch or r to prefill the REPL.
+Expanding children reuses the result. After a frame change or variable
+invalidation, evaluate again to obtain fresh references.
 
 
  vim:tw=78:ts=8:noet:ft=help:norl:

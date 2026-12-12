@@ -124,6 +124,7 @@ minidoc.generate(
     "./lua/dapui/elements/watches.lua",
     "./lua/dapui/elements/breakpoints.lua",
     "./lua/dapui/elements/console.lua",
+    "./lua/dapui/elements/hover.lua",
   },
   "doc/nvim-dap-ui.txt",
   {

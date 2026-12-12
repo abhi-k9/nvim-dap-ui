@@ -14,8 +14,8 @@ Install or clone these dependencies before running the suite; the test runner
 does not download them or load your Neovim configuration.
 
 For a first checkout, run these commands in the directory where you keep plugins.
-They require Git, Bash, and Neovim 0.12.x or 0.13.x on your `PATH`. CI runs
-the suite on 0.12.0 (the minimum), 0.12.7, and 0.13.0.
+They require Git, Bash, and Neovim 0.12.x or 0.13.x on your `PATH`. The workflow
+defines tests on 0.12.0 (the minimum), 0.12.7, and 0.13.0.
 
 ```sh
 git clone https://github.com/abhi-k9/nvim-dap-ui.git
@@ -67,18 +67,22 @@ NVIM=/path/to/nvim ./scripts/test
 1. Start with `dapui.setup()`. It creates a client for the active nvim-dap
    session, passes it to each element, and gives the window layouts functions
    that resolve each element's current buffer. [Plugin entry point](lua/dapui/init.lua)
-2. When nvim-dap receives a `scopes` response, the client's listener passes its
-   body to the Scopes component. The component remembers the scopes, collapses
-   expensive ones, and calls `send_ready()` to request a redraw.
-   [Client listeners](lua/dapui/client/init.lua) · [Scopes component](lua/dapui/components/scopes.lua)
-3. The element's render loop wakes up and creates a fresh canvas. For each
-   expanded scope, the variable component reads its children through the
-   client cache and adds text, highlights, and callbacks for each row.
-   [Scopes element](lua/dapui/elements/scopes.lua) · [Variable rows](lua/dapui/components/variables.lua) · [Variable cache](lua/dapui/client/variables.lua)
-4. The canvas writes to the element buffer and binds the configured keys. On an
-   expandable variable, pressing the expand key runs that row's callback. It
-   toggles the path's expansion state and requests another redraw.
-   [Canvas](lua/dapui/render/canvas.lua) · [Render loop](lua/dapui/util.lua)
+2. The client filters responses by session, stop sequence and selected frame.
+   Both nvim-dap listener phases run when a reply arrives. The `before`
+   listener runs before the request callback. The `after` listener sees its
+   updates. Use `client.on` for UI events or `client.listen` to observe every
+   session. In tests use `client.emit` to model requests sent by nvim-dap.
+   [Client listeners](lua/dapui/client/init.lua) · [Mocks](lua/dapui/tests/mocks.lua)
+3. The scopes component reuses nvim-dap's inexpensive scope snapshots and
+   leaves expensive scopes collapsed. The first visible redraw starts a worker.
+   Redraws coalesce while a request is in flight. The variable store shares
+   pending page reads, and caches full replies for adapters without paging.
+   [Scope snapshots](lua/dapui/components/scopes.lua) · [Shared renderer](lua/dapui/render/init.lua) · [Variable cache](lua/dapui/client/variables.lua)
+4. A canvas guard checks the frame and project again before publishing and
+   before invoking a mapping. Highlights use byte columns, while floating
+   window sizes use screen cells. The renderer keeps the unchanged prefix
+   of the buffer and replaces the callback table even when all text matches.
+   [Canvas](lua/dapui/render/canvas.lua) · [Variable rows](lua/dapui/components/variables.lua)
 
 Try changing the highlight used for a scope name and rerunning the focused
 spec above. Its assertions show both the buffer text and the highlight ranges
@@ -135,6 +139,28 @@ construction excluding adapter time. `canvas` measures writing both canvases
 to Neovim buffers, including mappings and highlights. `total` covers the
 whole sample in milliseconds. Compare repeated runs on the same machine
 when evaluating a change. Real adapter latency depends on the debugger.
+
+## Checking the workflow
+
+The workflow runs on pull requests, pushes to `master` and manual dispatch.
+Only a push to `master` can run the release job. Check the Actions tab in
+a fork to confirm that workflows are enabled. An empty run list gives no
+test result. Run `actionlint .github/workflows/workflow.yaml` locally to
+check syntax. The help drift check runs on Neovim 0.13.0.
+
+### Optional debugpy smoke test
+
+Install `debugpy` in an environment with `python` on `PATH`. From the checkout,
+run the following with the same Neovim dependencies as the test suite.
+
+```sh
+nvim --headless --noplugin -i NONE -u tests/init.vim -l scripts/smoke-debugpy.lua
+```
+
+The script creates a temporary Python program, pauses at a breakpoint and
+checks reuse of nvim-dap's native scope data. It evaluates a counter increment
+in the REPL context, closes the hover and reopens the sidebar. The counter
+must increase once, and Scopes must show the updated value.
 
 ## Formatting
 
