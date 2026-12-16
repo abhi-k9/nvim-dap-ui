@@ -1,8 +1,9 @@
 name: nvim-dap-ui Workflow
+
 on:
+  pull_request:
   push:
     branches: [master]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -13,84 +14,71 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  style:
-    name: style
+  checks:
+    name: Style and protocol types
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-      - uses: JohnnyMorganz/stylua-action@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          version: v2.6.0
-          args: --check lua/ tests/
-  generator:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.10"
-      - run: python -m pip install "datamodel-code-generator==0.19.0" "pydantic<2" requests
-      - run: python tests/test_generate_types.py
+          python-version: '3.10'
+      - name: Check Lua formatting
+        run: |
+          curl -fsSL --retry 3 https://github.com/JohnnyMorganz/StyLua/releases/download/v2.6.0/stylua-linux-x86_64.zip -o stylua.zip
+          echo 'a485f72bbfa22e4642e77a84b5edc2611a5cab7477b34e2e709dd8f78e919895  stylua.zip' | sha256sum -c -
+          unzip -q stylua.zip -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/stylua" --check lua tests
+      - name: Check protocol generator and committed types
+        run: |
+          python -m pip install datamodel-code-generator==0.19.0 pydantic==1.10.27 requests==2.34.2
+          python tests/test_generate_types.py
+          # The generator reads this file first. Avoid querying a moving branch.
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/microsoft/debug-adapter-protocol/71fa37d7f0460930bc39616bf05fae6a3d7a1958/debugAdapterProtocol.json -o /tmp/dap-protocol.json
+          echo 'ff8ae4c6cfd588a050e9346c35fd104748a27ef4518d1c3268529ca6f8ff5818  /tmp/dap-protocol.json' | sha256sum -c -
+          python scripts/generate_types > "$RUNNER_TEMP/types.lua"
+          "$RUNNER_TEMP/stylua" - < "$RUNNER_TEMP/types.lua" > "$RUNNER_TEMP/formatted.lua"
+          # Ignore only the timestamp in the generated header.
+          diff -u <(sed '1s/^--- Generated on .*/--- Generated on/' lua/dapui/client/types.lua) \
+                  <(sed '1s/^--- Generated on .*/--- Generated on/' "$RUNNER_TEMP/formatted.lua")
 
   tests:
     name: Neovim ${{ matrix.neovim }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        neovim: ["0.12.0", "0.12.7", "0.13.0"]
+        neovim: [v0.12.0, v0.12.7, v0.13.0]
     env:
       DAPUI_TEST_DEPS: ${{ github.workspace }}/.test-deps
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Neovim
-        env:
-          NVIM_VERSION: ${{ matrix.neovim }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1
+        with:
+          neovim: true
+          version: ${{ matrix.neovim }}
+      - name: Fetch test dependencies
         run: |
-          curl -fsSL "https://github.com/neovim/neovim/releases/download/v$NVIM_VERSION/nvim-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/neovim.tar.gz"
-          tar -xzf "$RUNNER_TEMP/neovim.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      - name: Prepare dependencies
-        run: |
-          mkdir -p "$DAPUI_TEST_DEPS"
-          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim "$DAPUI_TEST_DEPS/plenary.nvim"
-          git clone --depth 1 https://github.com/nvim-neotest/nvim-nio "$DAPUI_TEST_DEPS/nvim-nio"
-          git clone --depth 1 https://github.com/mfussenegger/nvim-dap "$DAPUI_TEST_DEPS/nvim-dap"
-      - name: Run tests
-        run: |
-          nvim --version
-          ./scripts/test
-
+          fetch() {
+            dir="$DAPUI_TEST_DEPS/${1##*/}"
+            git init -q "$dir"
+            git -C "$dir" fetch -q --depth=1 "https://github.com/$1.git" "$2"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+          }
+          fetch abhi-k9/plenary.nvim 8404d4fbc389a6d70f809dc5998b794b0bc227ab
+          fetch nvim-neotest/nvim-nio edcc181a875301dd21840189aa2f2f9ad69fc172
+          fetch mfussenegger/nvim-dap 844fb68fb8716fb85e68e133668f4f195ac7aa5f
+          if [[ "${{ matrix.neovim }}" == v0.13.0 ]]; then
+            fetch nvim-mini/mini.doc d10fb72818860bced5228a736a3ece62f90fae56
+          fi
+      - run: ./scripts/test
       - name: Check generated help
-        if: matrix.neovim == '0.13.0'
+        if: matrix.neovim == 'v0.13.0'
         run: |
-          git clone --depth 1 https://github.com/nvim-mini/mini.doc "$DAPUI_TEST_DEPS/mini.doc"
           nvim --headless -i NONE -u NONE --cmd 'set rtp+=. rtp+=.test-deps/mini.doc' -l scripts/gendocs.lua
           git diff --exit-code -- doc/nvim-dap-ui.txt
-
-  release:
-    name: release
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-    needs:
-      - generator
-      - style
-      - tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - name: Release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx --yes semantic-release@25.0.3
