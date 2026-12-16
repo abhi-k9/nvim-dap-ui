@@ -1,17 +1,25 @@
 local util = require("dapui.util")
 local nio = require("nio")
+local sources = require("dapui.source")
 
 ---@param client dapui.DAPClient
 return function(client)
   ---@class dapui.DAPClientLib
   local client_lib = {}
+  local navigation = 0
 
   ---@param frame dapui.types.StackFrame
   ---@param set_frame boolean Set the current frame of session to given frame
   function client_lib.jump_to_frame(frame, set_frame)
+    -- Two clicks can race within the same stop before either selects a frame.
+    navigation = navigation + 1
+    local ticket = navigation
     local context = client.variables.context()
+    local function current()
+      return ticket == navigation and client.variables.context() == context
+    end
     local opened = (function()
-      local line = frame.line
+      local line = math.max(1, frame.line or 1)
       -- DAP columns start at one. Neovim accepts a zero-based byte offset.
       local column = math.max(0, (frame.column or 1) - 1)
       local source = frame.source
@@ -22,11 +30,14 @@ return function(client)
       -- A positive reference identifies source the adapter can supply, such as
       -- generated code with no corresponding file in the workspace.
       if (source.sourceReference or 0) > 0 then
-        local response = client.request.source({ sourceReference = source.sourceReference })
-        if client.variables.context() ~= context then
+        local ok, response = pcall(
+          client.request.source,
+          { source = source, sourceReference = source.sourceReference }
+        )
+        if not current() then
           return
         end
-        if not response or not response.content then
+        if not ok or not response or not response.content then
           util.notify("No source available for frame", vim.log.levels.WARN)
           return
         end
@@ -34,23 +45,31 @@ return function(client)
         nio.api.nvim_buf_set_lines(buf, 0, -1, true, vim.split(response.content, "\n"))
         nio.api.nvim_set_option_value("bufhidden", "delete", { buf = buf })
         nio.api.nvim_set_option_value("modifiable", false, { buf = buf })
-        return util.open_buf(buf, line, column)
-      end
-
-      if not source.path or (not util.is_uri(source.path) and not vim.uv.fs_stat(source.path)) then
-        util.notify("No source available for frame", vim.log.levels.WARN)
+        if current() and util.open_buf(buf, line, column, current) then
+          return true
+        end
+        if nio.api.nvim_buf_is_valid(buf) then
+          nio.api.nvim_buf_delete(buf, { force = true })
+        end
         return
       end
 
-      local path = source.path
-
-      local bufnr = vim.uri_to_bufnr(
-        util.is_uri(path) and path or vim.uri_from_fname(vim.fn.fnamemodify(path, ":p"))
-      )
-      nio.fn.bufload(bufnr)
-      return util.open_buf(bufnr, line, column)
+      local name = sources.name(source.path)
+      local ok, buf = pcall(sources.load, name)
+      if not current() then
+        return
+      end
+      if not ok or not buf then
+        util.notify("No source available for frame", vim.log.levels.WARN)
+        return
+      end
+      return util.open_buf(buf, line, column, function()
+        return current()
+          and vim.api.nvim_buf_is_loaded(buf)
+          and sources.matches(name, vim.api.nvim_buf_get_name(buf))
+      end)
     end)()
-    if opened and set_frame and context == client.variables.context() then
+    if opened and set_frame and current() then
       client.session._frame_set(frame)
     end
   end

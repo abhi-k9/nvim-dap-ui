@@ -171,6 +171,12 @@ The Stacks pane groups frames by thread and shows the stopped thread first.
 Use `o` on a frame to jump to its source. Press `t` on a thread or one of
 its frames to show or hide frames the adapter marks as subtle.
 
+Stacks and Breakpoints use literal source names. For example, stopping in
+`sample[1].lua` leaves the breakpoint in `sample1.lua` unhighlighted.
+Navigation reuses a loaded file with unsaved edits. If an adapter supplies
+a positive source reference, it supplies the content even when the frame
+also names a local path.
+
 Mappings:
 
 - `open`: Jump to a place within the stack frame.

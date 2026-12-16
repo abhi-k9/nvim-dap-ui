@@ -1,5 +1,6 @@
 local config = require("dapui.config")
 local nio = require("nio")
+local source = require("dapui.source")
 
 local M = {}
 
@@ -114,14 +115,7 @@ function M.notify(msg, level, opts)
   )
 end
 
-function M.is_uri(path)
-  local scheme = path:match("^([a-z]+)://.*")
-  if scheme then
-    return true
-  else
-    return false
-  end
-end
+M.is_uri = source.is_uri
 
 local function set_opts(win, opts)
   for opt, value in pairs(opts) do
@@ -187,7 +181,10 @@ function M.select_win()
   return windows[index]
 end
 
-function M.open_buf(bufnr, line, column)
+function M.open_buf(bufnr, line, column, valid)
+  if not api.nvim_buf_is_loaded(bufnr) or (line and line > api.nvim_buf_line_count(bufnr)) then
+    return false
+  end
   local function set_win_pos(win)
     if line then
       api.nvim_win_set_cursor(win, { line, column })
@@ -203,10 +200,13 @@ function M.open_buf(bufnr, line, column)
   end
 
   local success, win = pcall(M.select_win)
-  if not success or not win then
+  if not success or not win or (valid and not valid()) then
     return false
   end
   api.nvim_win_set_buf(win, bufnr)
+  if api.nvim_win_get_buf(win) ~= bufnr then
+    return false
+  end
   set_win_pos(win)
   return true
 end
@@ -239,7 +239,7 @@ end
 
 function M.pretty_name(path)
   if M.is_uri(path) then
-    path = vim.uri_to_fname(path)
+    path = source.name(path) or path
   end
   return vim.fn.fnamemodify(path, ":t")
 end
