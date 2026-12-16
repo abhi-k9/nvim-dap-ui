@@ -93,6 +93,24 @@ describe("breakpoints element", function()
     }, highlights)
   end)
 
+  a.it("only highlights the exact source, never a pattern match or adapter path hint", function()
+    local function indicator(source)
+      client.session.current_frame.source = source
+      breakpoints.render()
+      return tests.util.get_highlights(buf)[2][1]
+    end
+    local count = #vim.api.nvim_list_bufs()
+    assert.same("DapUIBreakpointsLine", indicator({ path = "test_[a]" }))
+    assert.same("DapUIBreakpointsLine", indicator({ path = "test_a", sourceReference = 11 }))
+    local uri = require("vim.uri")
+    local path = vim.fn.fnamemodify("test_a", ":p")
+    assert.same(
+      "DapUIBreakpointsCurrentLine",
+      indicator({ path = (uri.from_fname or uri.uri_from_fname)(path) })
+    )
+    assert.same(count, #vim.api.nvim_list_bufs())
+  end)
+
   a.it("renders highlights with toggled breakpoint", function()
     local keymaps = tests.util.get_mappings(buf)
     keymaps.t(3)

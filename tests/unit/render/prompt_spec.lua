@@ -12,6 +12,9 @@ describe("prompt prefill", function()
       "--embed",
       "--headless",
       "--noplugin",
+      -- Parallel specs can create unnamed buffers in the same swap directory.
+      -- This embedded editor only holds disposable prompt input.
+      "-n",
       "-i",
       "NONE",
       "-u",

@@ -1,5 +1,6 @@
 local config = require("dapui.config")
 local nio = require("nio")
+local sources = require("dapui.source")
 local util = require("dapui.util")
 
 ---@param client dapui.DAPClient
@@ -183,7 +184,7 @@ return function(client, send_ready)
     end
     local sorted = {}
     for buffer, breakpoints in pairs(merged) do
-      if #breakpoints > 0 then
+      if #breakpoints > 0 and api.nvim_buf_is_loaded(buffer) then
         table.sort(breakpoints, function(a, b)
           return a.line < b.line
         end)
@@ -215,21 +216,18 @@ return function(client, send_ready)
     ---@param canvas dapui.Canvas
     render = function(canvas)
       local current_frame = client.session and client.session.current_frame
-      local current_line = 0
-      local current_file = ""
-      if current_frame and current_frame.source and current_frame.source.path then
-        local path = current_frame.source.path
-        if util.is_uri(path) then
-          path = vim.uri_to_fname(path)
-        end
-        current_file = nio.fn.bufnr(vim.fn.fnamemodify(path, ":p"))
-        current_line = current_frame.line
-      end
+      local source = current_frame and current_frame.source
+      -- A positive reference identifies adapter content. Its path may be
+      -- identical to a local breakpoint file without representing that file.
+      local current_name = source
+        and (source.sourceReference or 0) == 0
+        and sources.name(source.path)
       local indent = config.render.indent
       for _, data in ipairs(_get_breakpoints()) do
         local buffer, bufname = data.buffer, data.name
         ---@type dapui.types.DAPBreakpoint[]
         local breakpoints = data.breakpoints
+        local is_current = sources.matches(current_name, bufname)
         local name = util.pretty_name(bufname)
         canvas:write(name, { group = "DapUIBreakpointsPath" })
         canvas:write(":\n")
@@ -238,7 +236,7 @@ return function(client, send_ready)
           local text = vim.api.nvim_buf_get_lines(buffer, bp.line - 1, bp.line, false)
           local function jump_to_bp()
             local target = current(buffer, bp)
-            if target then
+            if target and api.nvim_buf_get_name(buffer) == bufname then
               nio.run(function()
                 client.lib.jump_to_frame({
                   line = target.line,
@@ -270,7 +268,7 @@ return function(client, send_ready)
             local group
             if bp.mark then
               group = "DapUIBreakpointsDisabledLine"
-            elseif bp.line == current_line and buffer == current_file then
+            elseif is_current and bp.line == current_frame.line then
               group = "DapUIBreakpointsCurrentLine"
             else
               group = "DapUIBreakpointsLine"

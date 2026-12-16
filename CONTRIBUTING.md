@@ -104,6 +104,20 @@ that Neovim receives. [Scopes spec](tests/unit/elements/scopes_spec.lua)
 | Test fixtures | [Test helpers](lua/dapui/tests) supply adapter responses and inspect real Neovim buffers. [Unit specs](tests/unit) include element, client, and window examples. |
 | Help text or protocol types | [Help generation](scripts/gendocs.lua) reads triple-dash annotations from the public modules. Use ordinary two-dash comments for implementation notes. [Type generation](scripts/generate_types) produces [protocol declarations](lua/dapui/client/types.lua) from the Debug Adapter Protocol schema. |
 
+### Debugging source navigation
+
+Start with [the navigation tests](tests/unit/client/source_spec.lua) and
+[breakpoint highlights](tests/unit/elements/breakpoints_spec.lua).
+[Source resolution](lua/dapui/source.lua) decodes file URIs and keeps custom
+schemes intact. The breakpoint renderer compares the actual names of buffers
+it already visits. Calling `bufnr(path)` here would treat brackets and stars
+as patterns. Only an explicit jump can load a source.
+
+[The client](lua/dapui/client/lib.lua) handles positive source references
+before considering the path. A source request can finish after the user
+opens a different frame, even within the same stop. Check both the request
+order and the variable context before switching windows or selecting a frame.
+
 ### Updating Neovim help
 
 When you change public API annotations, regenerate the checked-in help file.
