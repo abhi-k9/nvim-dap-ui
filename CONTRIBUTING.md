@@ -161,11 +161,22 @@ when evaluating a change. Real adapter latency depends on the debugger.
 
 ## Checking the workflow
 
-The workflow runs on pull requests, pushes to `master` and manual dispatch.
-Only a push to `master` can run the release job. Check the Actions tab in
-a fork to confirm that workflows are enabled. An empty run list gives no
-test result. Run `actionlint .github/workflows/workflow.yaml` locally to
-check syntax. The help drift check runs on Neovim 0.13.0.
+[CI](.github/workflows/workflow.yaml) verifies pull requests, pushes to
+`master` and manual runs with read-only permissions. Publishing is a separate
+maintainer decision. No job creates a release, tag or commit.
+
+The Linux matrix covers Neovim 0.12.0, 0.12.7 and 0.13.0. The three test
+dependencies match the host profile at the time of pinning. When advancing
+them, run `./scripts/test` with the new revisions. The 0.13.0 job also
+regenerates the help with the pinned MiniDoc revision.
+
+For a protocol refresh, update the schema commit and SHA-256 together.
+The generator reads `/tmp/dap-protocol.json` first. Use a clean disposable
+environment and the exact Python packages in the workflow. Run
+`python scripts/generate_types | stylua -` from the repository root and
+review the declarations before replacing the file. The comparison ignores
+only the timestamp in the first line. Validate the workflow with
+`actionlint .github/workflows/workflow.yaml`.
 
 ### Optional debugpy smoke test
 
