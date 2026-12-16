@@ -1,4 +1,4 @@
---- Generated on 2023-05-13 08:57:30.479445
+--- Generated on 2026-12-16 10:57:46.454524
 
 ---@class dapui.DAPRequestsClient
 local DAPUIRequestsClient = {}
@@ -45,7 +45,7 @@ function DAPUIEventListenerClient.attach(listener, opts) end
 
 --- Arguments for `breakpointLocations` request.
 ---@class dapui.types.BreakpointLocationsArguments
----@field source dapui.types.Source The source location of the breakpoints; either `source.path` or `source.reference` must be specified.
+---@field source dapui.types.Source The source location of the breakpoints; either `source.path` or `source.sourceReference` must be specified.
 ---@field line integer Start line of range to search possible breakpoint locations in. If only the line is specified, the request returns all possible locations in that line.
 ---@field column? integer Start position within `line` to search possible breakpoint locations in. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based. If no column is given, the first position in the start line is assumed.
 ---@field endLine? integer End line of range to search possible breakpoint locations in. If no end line is given, then the end line is assumed to be the start line.
@@ -84,7 +84,8 @@ function DAPUIEventListenerClient.breakpointLocations(listener, opts) end
 
 --- The `cancel` request is used by the client in two situations:
 --- - to indicate that it is no longer interested in the result produced by a specific request issued earlier
---- - to cancel a progress sequence. Clients should only call this request if the corresponding capability `supportsCancelRequest` is true.
+--- - to cancel a progress sequence.
+--- Clients should only call this request if the corresponding capability `supportsCancelRequest` is true.
 --- This request has a hint characteristic: a debug adapter can only be expected to make a 'best effort' in honoring this request but there are no guarantees.
 --- The `cancel` request may return an error if it could not cancel an operation but a client should refrain from presenting this error to end users.
 --- The request that got cancelled still needs to send a response back. This can either be a normal result (`success` attribute true) or an error response (`success` attribute false and the `message` set to `cancelled`).
@@ -165,7 +166,7 @@ function DAPUIEventListenerClient.configurationDone(listener, opts) end
 ---@field singleThread? boolean If this flag is true, execution is resumed only for the thread with given `threadId`.
 
 ---@class dapui.types.ContinueResponse
----@field allThreadsContinued? boolean The value true (or a missing property) signals to the client that all threads have been resumed. The value false indicates that not all threads were resumed.
+---@field allThreadsContinued? boolean If omitted or set to `true`, this response signals to the client that all threads have been resumed. The value `false` indicates that not all threads were resumed.
 
 --- The request resumes execution of all threads. If the debug adapter supports single thread execution (see capability `supportsSingleThreadExecutionRequests`), setting the `singleThread` argument to true resumes only the specified thread. If not all threads were resumed, the `allThreadsContinued` attribute of the response should be set to false.
 ---@async
@@ -185,11 +186,14 @@ function DAPUIEventListenerClient.continue_(listener, opts) end
 --- Arguments for `dataBreakpointInfo` request.
 ---@class dapui.types.DataBreakpointInfoArguments
 ---@field variablesReference? integer Reference to the variable container if the data breakpoint is requested for a child of the container. The `variablesReference` must have been obtained in the current suspended state. See 'Lifetime of Object References' in the Overview section for details.
----@field name string The name of the variable's child to obtain data breakpoint information for. If `variablesReference` isn't specified, this can be an expression.
+---@field name string The name of the variable's child to obtain data breakpoint information for. If `variablesReference` isn't specified, this can be an expression, or an address if `asAddress` is also true.
 ---@field frameId? integer When `name` is an expression, evaluate it in the scope of this stack frame. If not specified, the expression is evaluated in the global scope. When `variablesReference` is specified, this property has no effect.
+---@field bytes? integer If specified, a debug adapter should return information for the range of memory extending `bytes` number of bytes from the address or variable specified by `name`. Breakpoints set using the resulting data ID should pause on data access anywhere within that range.  Clients may set this property only if the `supportsDataBreakpointBytes` capability is true.
+---@field asAddress? boolean If `true`, the `name` is a memory address and the debugger should interpret it as a decimal value, or hex value if it is prefixed with `0x`.  Clients may set this property only if the `supportsDataBreakpointBytes` capability is true.
+---@field mode? string The mode of the desired breakpoint. If defined, this must be one of the `breakpointModes` the debug adapter advertised in its `Capabilities`.
 
 ---@class dapui.types.DataBreakpointInfoResponse
----@field dataId string An identifier for the data on which a data breakpoint can be registered with the `setDataBreakpoints` request or null if no data breakpoint is available.
+---@field dataId string An identifier for the data on which a data breakpoint can be registered with the `setDataBreakpoints` request or null if no data breakpoint is available. If a `variablesReference` or `frameId` is passed, the `dataId` is valid in the current suspended state, otherwise it's valid indefinitely. See 'Lifetime of Object References' in the Overview section for details. Breakpoints set using the `dataId` in the `setDataBreakpoints` request may outlive the lifetime of the associated `dataId`.
 ---@field description string UI string that describes on what data the breakpoint is set on or why a data breakpoint is not available.
 ---@field accessTypes? "read"|"write"|"readWrite"[] Attribute lists the available access types for a potential data breakpoint. A UI client could surface this information.
 ---@field canPersist? boolean Attribute indicates that a potential data breakpoint could be persisted across sessions.
@@ -229,6 +233,7 @@ function DAPUIEventListenerClient.dataBreakpointInfo(listener, opts) end
 ---@field column? integer The column within the line that corresponds to this instruction, if any.
 ---@field endLine? integer The end line of the range that corresponds to this instruction, if any.
 ---@field endColumn? integer The end column of the range that corresponds to this instruction, if any.
+---@field presentationHint? "normal"|"invalid" A hint for how to present the instruction in the UI.  A value of `invalid` may be used to indicate this instruction is 'filler' and cannot be reached by the program. For example, unreadable memory addresses may be presented is 'invalid.'
 
 ---@class dapui.types.DisassembleResponse
 ---@field instructions dapui.types.DisassembledInstruction[] The list of disassembled instructions.
@@ -278,6 +283,9 @@ function DAPUIEventListenerClient.disconnect(listener, opts) end
 ---@class dapui.types.EvaluateArguments
 ---@field expression string The expression to evaluate.
 ---@field frameId? integer Evaluate the expression in the scope of this stack frame. If not specified, the expression is evaluated in the global scope.
+---@field line? integer The contextual line where the expression should be evaluated. In the 'hover' context, this should be set to the start of the expression being hovered.
+---@field column? integer The contextual column where the expression should be evaluated. This may be provided if `line` is also provided.  It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based.
+---@field source? dapui.types.Source The contextual source in which the `line` is found. This must be provided if `line` is provided.
 ---@field context? string The context in which the evaluate request is used.
 ---@field format? dapui.types.ValueFormat Specifies details on how to format the result. The attribute is only honored by a debug adapter if the corresponding capability `supportsValueFormattingOptions` is true.
 
@@ -295,9 +303,10 @@ function DAPUIEventListenerClient.disconnect(listener, opts) end
 ---@field variablesReference integer If `variablesReference` is > 0, the evaluate result is structured and its children can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.
 ---@field namedVariables? integer The number of named child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
 ---@field indexedVariables? integer The number of indexed child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
----@field memoryReference? string A memory reference to a location appropriate for this result. For pointer type eval results, this is generally a reference to the memory address contained in the pointer. This attribute should be returned by a debug adapter if corresponding capability `supportsMemoryReferences` is true.
+---@field memoryReference? string A memory reference to a location appropriate for this result. For pointer type eval results, this is generally a reference to the memory address contained in the pointer. This attribute may be returned by a debug adapter if corresponding capability `supportsMemoryReferences` is true.
+---@field valueLocationReference? integer A reference that allows the client to request the location where the returned value is declared. For example, if a function pointer is returned, the adapter may be able to look up the function's location. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
 
---- Evaluates the given expression in the context of the topmost stack frame.
+--- Evaluates the given expression in the context of a stack frame.
 --- The expression has access to any variables and arguments that are in scope.
 ---@async
 ---@param args dapui.types.EvaluateArguments
@@ -425,6 +434,7 @@ function DAPUIEventListenerClient.gotoTargets(listener, opts) end
 ---@field supportsMemoryEvent? boolean Client supports the `memory` event.
 ---@field supportsArgsCanBeInterpretedByShell? boolean Client supports the `argsCanBeInterpretedByShell` attribute on the `runInTerminal` request.
 ---@field supportsStartDebuggingRequest? boolean Client supports the `startDebugging` request.
+---@field supportsANSIStyling? boolean The client will interpret ANSI escape sequences in the display of `OutputEvent.output` and `Variable.value` fields when `Capabilities.supportsANSIStyling` is also enabled.
 
 --- An `ExceptionBreakpointsFilter` is shown in the UI as an filter option for configuring how exceptions are dealt with.
 ---@class dapui.types.ExceptionBreakpointsFilter
@@ -445,6 +455,16 @@ function DAPUIEventListenerClient.gotoTargets(listener, opts) end
 ---@field type? "string"|"number"|"boolean"|"unixTimestampUTC" Datatype of values in this column. Defaults to `string` if not specified.
 ---@field width? integer Width of this column in characters (hint only).
 
+---@class dapui.types.BreakpointModeApplicability
+---@field __root__ string Describes one or more type of breakpoint a `BreakpointMode` applies to. This is a non-exhaustive enumeration and may expand as future breakpoint types are added.
+
+--- A `BreakpointMode` is provided as a option when setting breakpoints on sources or instructions.
+---@class dapui.types.BreakpointMode
+---@field mode string The internal ID of the mode. This value is passed to the `setBreakpoints` request.
+---@field label string The name of the breakpoint mode. This is shown in the UI.
+---@field description? string A help text providing additional information about the breakpoint mode. This string is typically shown as a hover and can be translated.
+---@field appliesTo dapui.types.BreakpointModeApplicability[] Describes one or more type of breakpoint this mode applies to.
+
 --- Information about the capabilities of a debug adapter.
 ---@class dapui.types.InitializeResponse
 ---@field supportsConfigurationDoneRequest? boolean The debug adapter supports the `configurationDone` request.
@@ -459,7 +479,7 @@ function DAPUIEventListenerClient.gotoTargets(listener, opts) end
 ---@field supportsGotoTargetsRequest? boolean The debug adapter supports the `gotoTargets` request.
 ---@field supportsStepInTargetsRequest? boolean The debug adapter supports the `stepInTargets` request.
 ---@field supportsCompletionsRequest? boolean The debug adapter supports the `completions` request.
----@field completionTriggerCharacters? string[] The set of characters that should trigger completion in a REPL. If not specified, the UI should assume the `.` character.
+---@field completionTriggerCharacters? string[] The set of characters that should automatically trigger a completion request in a REPL. If not specified, the client should assume the `.` character. The client may trigger additional completion requests on characters such as ones that make up common identifiers, or as otherwise requested by a user.
 ---@field supportsModulesRequest? boolean The debug adapter supports the `modules` request.
 ---@field additionalModuleColumns? dapui.types.ColumnDescriptor[] The set of additional module information exposed by the debug adapter.
 ---@field supportedChecksumAlgorithms? "MD5"|"SHA1"|"SHA256"|"timestamp"[] Checksum algorithms supported by the debug adapter.
@@ -486,6 +506,9 @@ function DAPUIEventListenerClient.gotoTargets(listener, opts) end
 ---@field supportsInstructionBreakpoints? boolean The debug adapter supports adding breakpoints based on instruction references.
 ---@field supportsExceptionFilterOptions? boolean The debug adapter supports `filterOptions` as an argument on the `setExceptionBreakpoints` request.
 ---@field supportsSingleThreadExecutionRequests? boolean The debug adapter supports the `singleThread` property on the execution requests (`continue`, `next`, `stepIn`, `stepOut`, `reverseContinue`, `stepBack`).
+---@field supportsDataBreakpointBytes? boolean The debug adapter supports the `asAddress` and `bytes` fields in the `dataBreakpointInfo` request.
+---@field breakpointModes? dapui.types.BreakpointMode[] Modes of breakpoints supported by the debug adapter, such as 'hardware' or 'software'. If present, the client may allow the user to select a mode and include it in its `setBreakpoints` request.  Clients may present the first applicable mode in this array as the 'default' mode in gestures that set breakpoints.
+---@field supportsANSIStyling? boolean The debug adapter supports ANSI escape sequences in styling of `OutputEvent.output` and `Variable.value` fields.
 
 --- The `initialize` request is sent as the first request from the client to the debug adapter in order to configure it with client capabilities and to retrieve capabilities from the debug adapter.
 --- Until the debug adapter has responded with an `initialize` response, the client must not send any additional requests or events to the debug adapter.
@@ -545,6 +568,32 @@ function DAPUIRequestsClient.loadedSources(args) end
 ---@param listener fun(args: dapui.types.loadedSourcesRequestListenerArgs): boolean | nil
 ---@param opts? dapui.client.ListenerOpts
 function DAPUIEventListenerClient.loadedSources(listener, opts) end
+
+--- Arguments for `locations` request.
+---@class dapui.types.LocationsArguments
+---@field locationReference integer Location reference to resolve.
+
+---@class dapui.types.LocationsResponse
+---@field source dapui.types.Source The source containing the location; either `source.path` or `source.sourceReference` must be specified.
+---@field line integer The line number of the location. The client capability `linesStartAt1` determines whether it is 0- or 1-based.
+---@field column? integer Position of the location within the `line`. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based. If no column is given, the first position in the start line is assumed.
+---@field endLine? integer End line of the location, present if the location refers to a range.  The client capability `linesStartAt1` determines whether it is 0- or 1-based.
+---@field endColumn? integer End position of the location within `endLine`, present if the location refers to a range. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based.
+
+--- Looks up information about a location reference previously returned by the debug adapter.
+---@async
+---@param args dapui.types.LocationsArguments
+---@return dapui.types.LocationsResponse
+function DAPUIRequestsClient.locations(args) end
+
+---@class dapui.types.locationsRequestListenerArgs
+---@field request dapui.types.LocationsArguments
+---@field error? table
+---@field response dapui.types.LocationsResponse
+
+---@param listener fun(args: dapui.types.locationsRequestListenerArgs): boolean | nil
+---@param opts? dapui.client.ListenerOpts
+function DAPUIEventListenerClient.locations(listener, opts) end
 
 --- Arguments for `modules` request.
 ---@class dapui.types.ModulesArguments
@@ -716,14 +765,14 @@ function DAPUIEventListenerClient.reverseContinue(listener, opts) end
 ---@class dapui.types.RunInTerminalRequestArguments
 ---@field kind? "integrated"|"external" What kind of terminal to launch. Defaults to `integrated` if not specified.
 ---@field title? string Title of the terminal.
----@field cwd string Working directory for the command. For non-empty, valid paths this typically results in execution of a change directory command.
+---@field cwd string Working directory for the command. For non-empty, valid paths this typically results in execution of a change directory command. If `pathFormat` is set to `uri` in the `InitializeRequestArguments`, this must be a file URI.
 ---@field args string[] List of arguments. The first argument is the command to run.
 ---@field env? table<string,string> Environment key-value pairs that are added to or removed from the default environment.
 ---@field argsCanBeInterpretedByShell? boolean This property should only be set if the corresponding capability `supportsArgsCanBeInterpretedByShell` is true. If the client uses an intermediary shell to launch the application, then the client must not attempt to escape characters with special meanings for the shell. The user is fully responsible for escaping as needed and that arguments using special characters may not be portable across shells.
 
 ---@class dapui.types.RunInTerminalResponse
----@field processId? integer The process ID. The value should be less than or equal to 2147483647 (2^31-1).
----@field shellProcessId? integer The process ID of the terminal shell. The value should be less than or equal to 2147483647 (2^31-1).
+---@field processId? integer The process ID.
+---@field shellProcessId? integer The process ID of the terminal shell.
 
 --- This request is sent from the debug adapter to the client to run a command in a terminal.
 --- This is typically used to launch the debuggee in a terminal provided by the client.
@@ -787,6 +836,7 @@ function DAPUIEventListenerClient.scopes(listener, opts) end
 ---@field condition? string The expression for conditional breakpoints. It is only honored by a debug adapter if the corresponding capability `supportsConditionalBreakpoints` is true.
 ---@field hitCondition? string The expression that controls how many hits of the breakpoint are ignored. The debug adapter is expected to interpret the expression as needed. The attribute is only honored by a debug adapter if the corresponding capability `supportsHitConditionalBreakpoints` is true. If both this property and `condition` are specified, `hitCondition` should be evaluated only if the `condition` is met, and the debug adapter should stop only if both conditions are met.
 ---@field logMessage? string If this attribute exists and is non-empty, the debug adapter must not 'break' (stop) but log the message instead. Expressions within `{}` are interpolated. The attribute is only honored by a debug adapter if the corresponding capability `supportsLogPoints` is true. If either `hitCondition` or `condition` is specified, then the message should only be logged if those conditions are met.
+---@field mode? string The mode of this breakpoint. If defined, this must be one of the `breakpointModes` the debug adapter advertised in its `Capabilities`.
 
 --- Arguments for `setBreakpoints` request.
 ---@class dapui.types.SetBreakpointsArguments
@@ -807,6 +857,7 @@ function DAPUIEventListenerClient.scopes(listener, opts) end
 ---@field endColumn? integer End position of the source range covered by the breakpoint. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based. If no end line is given, then the end column is assumed to be in the start line.
 ---@field instructionReference? string A memory reference to where the breakpoint is set.
 ---@field offset? integer The offset from the instruction reference. This can be negative.
+---@field reason? "pending"|"failed" A machine-readable explanation of why a breakpoint may not be verified. If a breakpoint is verified or a specific reason is not known, the adapter should omit this property. Possible values include:  - `pending`: Indicates a breakpoint might be verified in the future, but the adapter cannot verify it in the current state. - `failed`: Indicates a breakpoint was not able to be verified, and the adapter does not believe it can be verified without intervention.
 
 ---@class dapui.types.SetBreakpointsResponse
 ---@field breakpoints dapui.types.Breakpoint[] Information about the breakpoints. The array elements are in the same order as the elements of the `breakpoints` (or the deprecated `lines`) array in the arguments.
@@ -864,6 +915,7 @@ function DAPUIEventListenerClient.setDataBreakpoints(listener, opts) end
 ---@class dapui.types.ExceptionFilterOptions
 ---@field filterId string ID of an exception filter returned by the `exceptionBreakpointFilters` capability.
 ---@field condition? string An expression for conditional exceptions. The exception breaks into the debugger if the result of the condition is true.
+---@field mode? string The mode of this exception breakpoint. If defined, this must be one of the `breakpointModes` the debug adapter advertised in its `Capabilities`.
 
 --- An `ExceptionPathSegment` represents a segment in a path that is used to match leafs or nodes in a tree of exceptions.
 --- If a segment consists of more than one name, it matches the names provided if `negate` is false or missing, or it matches anything except the names provided if `negate` is true.
@@ -885,8 +937,7 @@ function DAPUIEventListenerClient.setDataBreakpoints(listener, opts) end
 ---@class dapui.types.SetExceptionBreakpointsResponse
 ---@field breakpoints? dapui.types.Breakpoint[] Information about the exception breakpoints or filters. The breakpoints returned are in the same order as the elements of the `filters`, `filterOptions`, `exceptionOptions` arrays in the arguments. If both `filters` and `filterOptions` are given, the returned array must start with `filters` information first, followed by `filterOptions` information.
 
---- The request configures the debugger's response to thrown exceptions.
---- If an exception is configured to break, a `stopped` event is fired (with reason `exception`).
+--- The request configures the debugger's response to thrown exceptions. Each of the `filters`, `filterOptions`, and `exceptionOptions` in the request are independent configurations to a debug adapter indicating a kind of exception to catch. An exception thrown in a program should result in a `stopped` event from the debug adapter (with reason `exception`) if any of the configured filters match.
 --- Clients should only call this request if the corresponding capability `exceptionBreakpointFilters` returns one or more filters.
 ---@async
 ---@param args dapui.types.SetExceptionBreakpointsArguments
@@ -916,6 +967,8 @@ function DAPUIEventListenerClient.setExceptionBreakpoints(listener, opts) end
 ---@field variablesReference? integer If `variablesReference` is > 0, the evaluate result is structured and its children can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.
 ---@field namedVariables? integer The number of named child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
 ---@field indexedVariables? integer The number of indexed child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
+---@field memoryReference? string A memory reference to a location appropriate for this result. For pointer type eval results, this is generally a reference to the memory address contained in the pointer. This attribute may be returned by a debug adapter if corresponding capability `supportsMemoryReferences` is true.
+---@field valueLocationReference? integer A reference that allows the client to request the location where the new value is declared. For example, if the new value is function pointer, the adapter may be able to look up the function's location. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
 
 --- Evaluates the given `value` expression and assigns it to the `expression` which must be a modifiable l-value.
 --- The expressions have access to any variables and arguments that are in scope of the specified frame.
@@ -969,9 +1022,10 @@ function DAPUIEventListenerClient.setFunctionBreakpoints(listener, opts) end
 --- Properties of a breakpoint passed to the `setInstructionBreakpoints` request
 ---@class dapui.types.InstructionBreakpoint
 ---@field instructionReference string The instruction reference of the breakpoint. This should be a memory or instruction pointer reference from an `EvaluateResponse`, `Variable`, `StackFrame`, `GotoTarget`, or `Breakpoint`.
----@field offset? integer The offset from the instruction reference. This can be negative.
+---@field offset? integer The offset from the instruction reference in bytes. This can be negative.
 ---@field condition? string An expression for conditional breakpoints. It is only honored by a debug adapter if the corresponding capability `supportsConditionalBreakpoints` is true.
 ---@field hitCondition? string An expression that controls how many hits of the breakpoint are ignored. The debug adapter is expected to interpret the expression as needed. The attribute is only honored by a debug adapter if the corresponding capability `supportsHitConditionalBreakpoints` is true.
+---@field mode? string The mode of this breakpoint. If defined, this must be one of the `breakpointModes` the debug adapter advertised in its `Capabilities`.
 
 --- Arguments for `setInstructionBreakpoints` request
 ---@class dapui.types.SetInstructionBreakpointsArguments
@@ -1008,9 +1062,11 @@ function DAPUIEventListenerClient.setInstructionBreakpoints(listener, opts) end
 ---@class dapui.types.SetVariableResponse
 ---@field value string The new value of the variable.
 ---@field type? string The type of the new value. Typically shown in the UI when hovering over the value.
----@field variablesReference? integer If `variablesReference` is > 0, the new value is structured and its children can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.
+---@field variablesReference? integer If `variablesReference` is > 0, the new value is structured and its children can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.  If this property is included in the response, any `variablesReference` previously associated with the updated variable, and those of its children, are no longer valid.
 ---@field namedVariables? integer The number of named child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
 ---@field indexedVariables? integer The number of indexed child variables. The client can use this information to present the variables in a paged UI and fetch them in chunks. The value should be less than or equal to 2147483647 (2^31-1).
+---@field memoryReference? string A memory reference to a location appropriate for this result. For pointer type eval results, this is generally a reference to the memory address contained in the pointer. This attribute may be returned by a debug adapter if corresponding capability `supportsMemoryReferences` is true.
+---@field valueLocationReference? integer A reference that allows the client to request the location where the new value is declared. For example, if the new value is function pointer, the adapter may be able to look up the function's location. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
 
 --- Set the variable with the given name in the variable container to a new value. Clients should only call this request if the corresponding capability `supportsSetVariable` is true.
 --- If a debug adapter implements both `setVariable` and `setExpression`, a client will only use `setExpression` if the variable has an `evaluateName` property.
@@ -1068,7 +1124,7 @@ function DAPUIEventListenerClient.source(listener, opts) end
 ---@field threadId integer Retrieve the stacktrace for this thread.
 ---@field startFrame? integer The index of the first frame to return; if omitted frames start at 0.
 ---@field levels? integer The maximum number of frames to return. If levels is not specified or 0, all frames are returned.
----@field format? dapui.types.StackFrameFormat Specifies details on how to format the stack frames. The attribute is only honored by a debug adapter if the corresponding capability `supportsValueFormattingOptions` is true.
+---@field format? dapui.types.StackFrameFormat Specifies details on how to format the returned `StackFrame.name`. The debug adapter may format requested details in any way that would make sense to a developer. The attribute is only honored by a debug adapter if the corresponding capability `supportsValueFormattingOptions` is true.
 
 --- A Stackframe contains the source location.
 ---@class dapui.types.StackFrame
@@ -1079,7 +1135,7 @@ function DAPUIEventListenerClient.source(listener, opts) end
 ---@field column integer Start position of the range covered by the stack frame. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based. If attribute `source` is missing or doesn't exist, `column` is 0 and should be ignored by the client.
 ---@field endLine? integer The end line of the range covered by the stack frame.
 ---@field endColumn? integer End position of the range covered by the stack frame. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based.
----@field canRestart? boolean Indicates whether this frame can be restarted with the `restart` request. Clients should only use this if the debug adapter supports the `restart` request and the corresponding capability `supportsRestartRequest` is true. If a debug adapter has this capability, then `canRestart` defaults to `true` if the property is absent.
+---@field canRestart? boolean Indicates whether this frame can be restarted with the `restartFrame` request. Clients should only use this if the debug adapter supports the `restart` request and the corresponding capability `supportsRestartFrame` is true. If a debug adapter has this capability, then `canRestart` defaults to `true` if the property is absent.
 ---@field instructionPointerReference? string A memory reference for the current instruction pointer in this frame.
 ---@field moduleId? integer | string The module associated with this frame, if any.
 ---@field presentationHint? "normal"|"label"|"subtle" A hint for how to present this frame in the UI. A value of `label` can be used to indicate that the frame is an artificial frame that is used as a visual label or separator. A value of `subtle` can be used to change the appearance of a frame in a 'subtle' way.
@@ -1107,6 +1163,7 @@ function DAPUIEventListenerClient.stackTrace(listener, opts) end
 --- Arguments for `startDebugging` request.
 ---@class dapui.types.StartDebuggingRequestArguments
 ---@field configuration table<string,any> Arguments passed to the new debug session. The arguments must only contain properties understood by the `launch` or `attach` requests of the debug adapter and they must not contain any client-specific properties (e.g. `type`) or client-specific features (e.g. substitutable 'variables').
+---@field outputPresentation? "separate"|"mergeWithParent" Hints whether output of the child sessions should be presented separately or merged with that of the parent session's.
 ---@field request "launch"|"attach" Indicates whether the new debug session should be started with a `launch` or `attach` request.
 
 --- This request is sent from the debug adapter to the client to start a new debug session of the same type as the caller.
@@ -1289,8 +1346,8 @@ function DAPUIEventListenerClient.threads(listener, opts) end
 ---@class dapui.types.VariablesArguments
 ---@field variablesReference integer The variable for which to retrieve its children. The `variablesReference` must have been obtained in the current suspended state. See 'Lifetime of Object References' in the Overview section for details.
 ---@field filter? "indexed"|"named" Filter to limit the child variables to either named or indexed. If omitted, both types are fetched.
----@field start? integer The index of the first variable to return; if omitted children start at 0.
----@field count? integer The number of variables to return. If count is missing or 0, all variables are returned.
+---@field start? integer The index of the first variable to return; if omitted children start at 0. If the value of `start` exceeeds the number of available variables, the debug adapter should return an empty array. The attribute is only honored by a debug adapter if the corresponding capability `supportsVariablePaging` is true.
+---@field count? integer The number of variables to return. If count is missing or 0, all variables are returned. If fewer than `count` variables are returned, the client should assume no further variables are available. The attribute is only honored by a debug adapter if the corresponding capability `supportsVariablePaging` is true.
 ---@field format? dapui.types.ValueFormat Specifies details on how to format the Variable values. The attribute is only honored by a debug adapter if the corresponding capability `supportsValueFormattingOptions` is true.
 
 --- A Variable is a name/value pair.
@@ -1308,7 +1365,9 @@ function DAPUIEventListenerClient.threads(listener, opts) end
 ---@field variablesReference integer If `variablesReference` is > 0, the variable is structured and its children can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.
 ---@field namedVariables? integer The number of named child variables. The client can use this information to present the children in a paged UI and fetch them in chunks.
 ---@field indexedVariables? integer The number of indexed child variables. The client can use this information to present the children in a paged UI and fetch them in chunks.
----@field memoryReference? string The memory reference for the variable if the variable represents executable code, such as a function pointer. This attribute is only required if the corresponding capability `supportsMemoryReferences` is true.
+---@field memoryReference? string A memory reference associated with this variable. For pointer type variables, this is generally a reference to the memory address contained in the pointer. For executable data, this reference may later be used in a `disassemble` request. This attribute may be returned by a debug adapter if corresponding capability `supportsMemoryReferences` is true.
+---@field declarationLocationReference? integer A reference that allows the client to request the location where the variable is declared. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
+---@field valueLocationReference? integer A reference that allows the client to request the location where the variable's value is declared. For example, if the variable contains a function pointer, the adapter may be able to look up the function's location. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
 
 ---@class dapui.types.VariablesResponse
 ---@field variables dapui.types.Variable[] All (or a range) of variables for the given variable reference.
@@ -1360,7 +1419,7 @@ function DAPUIEventListenerClient.writeMemory(listener, opts) end
 ---@field reason string The reason for the event.
 ---@field breakpoint dapui.types.Breakpoint The `id` attribute is used to find the target breakpoint, the other attributes are used as the new values.
 
---- The event indicates that some information about a breakpoint has changed.
+--- The event indicates that some information about a breakpoint has changed. While debug adapters may notify the clients of `changed` breakpoints using this event, clients should continue to use the breakpoint's original properties when updating a source's breakpoints in the `breakpoint` request.
 ---@param listener fun(args: dapui.types.BreakpointEventArgs)
 ---@param opts? dapui.client.ListenerOpts
 function DAPUIEventListenerClient.breakpoint(listener, opts) end
@@ -1379,7 +1438,7 @@ function DAPUIEventListenerClient.breakpoint(listener, opts) end
 ---@field supportsGotoTargetsRequest? boolean The debug adapter supports the `gotoTargets` request.
 ---@field supportsStepInTargetsRequest? boolean The debug adapter supports the `stepInTargets` request.
 ---@field supportsCompletionsRequest? boolean The debug adapter supports the `completions` request.
----@field completionTriggerCharacters? string[] The set of characters that should trigger completion in a REPL. If not specified, the UI should assume the `.` character.
+---@field completionTriggerCharacters? string[] The set of characters that should automatically trigger a completion request in a REPL. If not specified, the client should assume the `.` character. The client may trigger additional completion requests on characters such as ones that make up common identifiers, or as otherwise requested by a user.
 ---@field supportsModulesRequest? boolean The debug adapter supports the `modules` request.
 ---@field additionalModuleColumns? dapui.types.ColumnDescriptor[] The set of additional module information exposed by the debug adapter.
 ---@field supportedChecksumAlgorithms? "MD5"|"SHA1"|"SHA256"|"timestamp"[] Checksum algorithms supported by the debug adapter.
@@ -1406,6 +1465,9 @@ function DAPUIEventListenerClient.breakpoint(listener, opts) end
 ---@field supportsInstructionBreakpoints? boolean The debug adapter supports adding breakpoints based on instruction references.
 ---@field supportsExceptionFilterOptions? boolean The debug adapter supports `filterOptions` as an argument on the `setExceptionBreakpoints` request.
 ---@field supportsSingleThreadExecutionRequests? boolean The debug adapter supports the `singleThread` property on the execution requests (`continue`, `next`, `stepIn`, `stepOut`, `reverseContinue`, `stepBack`).
+---@field supportsDataBreakpointBytes? boolean The debug adapter supports the `asAddress` and `bytes` fields in the `dataBreakpointInfo` request.
+---@field breakpointModes? dapui.types.BreakpointMode[] Modes of breakpoints supported by the debug adapter, such as 'hardware' or 'software'. If present, the client may allow the user to select a mode and include it in its `setBreakpoints` request.  Clients may present the first applicable mode in this array as the 'default' mode in gestures that set breakpoints.
+---@field supportsANSIStyling? boolean The debug adapter supports ANSI escape sequences in styling of `OutputEvent.output` and `Variable.value` fields.
 
 ---@class dapui.types.CapabilitiesEventArgs
 ---@field capabilities dapui.types.Capabilities The set of updated capabilities.
@@ -1420,7 +1482,7 @@ function DAPUIEventListenerClient.capabilities(listener, opts) end
 
 ---@class dapui.types.ContinuedEventArgs
 ---@field threadId integer The thread which was continued.
----@field allThreadsContinued? boolean If `allThreadsContinued` is true, a debug adapter can announce that all threads have continued.
+---@field allThreadsContinued? boolean If omitted or set to `true`, this event signals to the client that all threads have been resumed. The value `false` indicates that not all threads were resumed.
 
 --- The event indicates that the execution of the debuggee has continued.
 --- Please note: a debug adapter is not expected to send this event in response to a request that implies that execution continues, e.g. `launch` or `continue`.
@@ -1497,13 +1559,14 @@ function DAPUIEventListenerClient.module(listener, opts) end
 
 ---@class dapui.types.OutputEventArgs
 ---@field category? string The output category. If not specified or if the category is not understood by the client, `console` is assumed.
----@field output string The output to report.
+---@field output string The output to report.  ANSI escape sequences may be used to influence text color and styling if `supportsANSIStyling` is present in both the adapter's `Capabilities` and the client's `InitializeRequestArguments`. A client may strip any unrecognized ANSI sequences.  If the `supportsANSIStyling` capabilities are not both true, then the client should display the output literally.
 ---@field group? "start"|"startCollapsed"|"end" Support for keeping an output log organized by grouping related messages.
 ---@field variablesReference? integer If an attribute `variablesReference` exists and its value is > 0, the output contains objects which can be retrieved by passing `variablesReference` to the `variables` request as long as execution remains suspended. See 'Lifetime of Object References' in the Overview section for details.
 ---@field source? dapui.types.Source The source location where the output was produced.
 ---@field line? integer The source location's line where the output was produced.
 ---@field column? integer The position in `line` where the output was produced. It is measured in UTF-16 code units and the client capability `columnsStartAt1` determines whether it is 0- or 1-based.
 ---@field data? any[] | boolean | integer | number | table<string,any> | string Additional data to report. For the `telemetry` category the data is sent to telemetry, for the other categories the data is shown in JSON format.
+---@field locationReference? integer A reference that allows the client to request the location where the new value is declared. For example, if the logged value is function pointer, the adapter may be able to look up the function's location. This should be present only if the adapter is likely to be able to resolve the location.  This reference shares the same lifetime as the `variablesReference`. See 'Lifetime of Object References' in the Overview section for details.
 
 --- The event indicates that the target has produced some output.
 ---@param listener fun(args: dapui.types.OutputEventArgs)
@@ -1512,7 +1575,7 @@ function DAPUIEventListenerClient.output(listener, opts) end
 
 ---@class dapui.types.ProcessEventArgs
 ---@field name string The logical name of the process. This is usually the full path to process's executable file. Example: /home/example/myproj/program.js.
----@field systemProcessId? integer The system process id of the debugged process. This property is missing for non-system processes.
+---@field systemProcessId? integer The process ID of the debugged process, as assigned by the operating system. This property should be omitted for logical processes that do not map to operating system processes on the machine.
 ---@field isLocalProcess? boolean If true, the process is running on the same computer as the debug adapter.
 ---@field startMethod? "launch"|"attach"|"attachForSuspendedLaunch" Describes how the debug engine started debugging this process.
 ---@field pointerSize? integer The size of a pointer or address for this process, in bits. This value may be used by clients when formatting addresses for display.
@@ -1538,7 +1601,7 @@ function DAPUIEventListenerClient.progressEnd(listener, opts) end
 ---@field requestId? integer The request ID that this progress report is related to. If specified a debug adapter is expected to emit progress events for the long running request until the request has been either completed or cancelled. If the request ID is omitted, the progress report is assumed to be related to some general activity of the debug adapter.
 ---@field cancellable? boolean If true, the request that reports progress may be cancelled with a `cancel` request. So this property basically controls whether the client should use UX that supports cancellation. Clients that don't support cancellation are allowed to ignore the setting.
 ---@field message? string More detailed progress message.
----@field percentage? number Progress percentage to display (value range: 0 to 100). If omitted no percentage is shown.
+---@field percentage? number Progress percentage to display. If omitted no percentage is shown.
 
 --- The event signals that a long running operation is about to start and provides additional information for the client to set up a corresponding progress and cancellation UI.
 --- The client is free to delay the showing of the UI in order to reduce flicker.
@@ -1550,7 +1613,7 @@ function DAPUIEventListenerClient.progressStart(listener, opts) end
 ---@class dapui.types.ProgressUpdateEventArgs
 ---@field progressId string The ID that was introduced in the initial `progressStart` event.
 ---@field message? string More detailed progress message. If omitted, the previous message (if any) is used.
----@field percentage? number Progress percentage to display (value range: 0 to 100). If omitted no percentage is shown.
+---@field percentage? number Progress percentage to display. If omitted no percentage is shown.
 
 --- The event signals that the progress reporting needs to be updated with a new message and/or percentage.
 --- The client does not have to update the UI immediately, but the clients needs to keep track of the message and/or percentage values.
