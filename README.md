@@ -127,7 +127,15 @@ require("dapui").setup({
 
 Element ID: `scopes`
 
-Displays the available scopes and variables within them.
+Scopes marked expensive by the adapter (such as Registers in some debuggers)
+start collapsed. Press `<CR>` on a scope to toggle it. The UI remembers your
+choices across steps, frame changes and panel reopenings in that session.
+Switching back to a paused session restores its choices. A new session starts
+with the adapter defaults. Collapsed expensive scopes are only fetched when
+you expand them in a visible pane.
+
+The UI matches scopes by name and presentation hint. Duplicate matches follow
+their order in the adapter's list, even when frame IDs or variable handles change.
 
 Mappings:
 

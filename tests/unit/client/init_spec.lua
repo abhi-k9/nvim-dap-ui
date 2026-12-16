@@ -44,6 +44,27 @@ describe("DAP client lifecycle", function()
     end
   end)
 
+  it("keeps stable proxies across switches without retaining closed sessions", function()
+    local active = session()
+    active.current_frame = { id = 12 }
+    local first = setmetatable({ active }, { __mode = "v" })
+    local instance = client(function()
+      return active
+    end)
+    local proxy = instance.session
+    local a = active
+    active = session()
+    assert.Not.equal(proxy, instance.session)
+    collectgarbage("collect")
+    active = a
+    assert.equal(proxy, instance.session)
+    assert.equal(12, proxy.current_frame.id)
+    active, a = nil, nil
+    collectgarbage("collect")
+    assert.is_nil(first[1])
+    assert.is_nil(proxy.current_frame)
+  end)
+
   it("keeps same-tick clients' listeners independent during shutdown", function()
     local first = client(function() end)
     local second = client(function() end)

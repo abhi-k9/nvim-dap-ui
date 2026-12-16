@@ -24,6 +24,7 @@ git clone --depth 1 https://github.com/mfussenegger/nvim-dap.git
 git clone --depth 1 https://github.com/nvim-neotest/nvim-nio.git
 cd nvim-dap-ui
 ./scripts/test tests/unit/elements/scopes_spec.lua
+./scripts/test tests/unit/scope_sessions_spec.lua
 ```
 
 By default, the test init looks for dependencies beside the nvim-dap-ui checkout:
@@ -71,10 +72,14 @@ NVIM=/path/to/nvim ./scripts/test
    Both nvim-dap listener phases run when a reply arrives. The `before`
    listener runs before the request callback. The `after` listener sees its
    updates. Use `client.on` for UI events or `client.listen` to observe every
-   session. In tests use `client.emit` to model requests sent by nvim-dap.
+   session. For per-session state, `client.on` with `include_inactive = true`
+   also passes the originating session proxy and retains response checks.
+   In tests use `client.emit` to model requests sent by nvim-dap.
    [Client listeners](lua/dapui/client/init.lua) · [Mocks](lua/dapui/tests/mocks.lua)
 3. The scopes component reuses nvim-dap's inexpensive scope snapshots and
-   leaves expensive scopes collapsed. The first visible redraw starts a worker.
+   keeps explicit expansion choices per session. Adapter references and
+   response snapshots expire at stop boundaries. The first visible redraw
+   starts a worker.
    Redraws coalesce while a request is in flight. The variable store shares
    pending page reads, and caches full replies for adapters without paging.
    [Scope snapshots](lua/dapui/components/scopes.lua) · [Shared renderer](lua/dapui/render/init.lua) · [Variable cache](lua/dapui/client/variables.lua)

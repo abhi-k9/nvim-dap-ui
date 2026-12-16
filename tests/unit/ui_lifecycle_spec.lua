@@ -150,6 +150,35 @@ describe("UI ownership and delayed responses", function()
     assert.truthy(lines("scopes"):find("answer", 1, true))
   end)
 
+  it("defers an expanded expensive scope until the pane is visible again", function()
+    local function registers(seq)
+      local scopes = { { name = "Registers", expensive = true, variablesReference = 42 } }
+      session.current_frame = { id = 12, scopes = scopes }
+      emit("scopes", session, nil, { scopes = scopes }, { frameId = 12 }, seq)
+    end
+    registers(1)
+    ui.open(1)
+    assert.same({}, calls)
+    mappings(ui.elements.scopes.buffer())["<CR>"](1)
+    assert.True(vim.wait(500, function()
+      return #calls == 1
+    end))
+    ui.close()
+    session.current_frame = nil
+    emit("event_continued", session, {})
+    registers(3)
+    vim.wait(180)
+    assert.equal(1, #calls)
+    ui.open(1)
+    assert.True(vim.wait(500, function()
+      return #calls == 2
+    end))
+    ui.update_render({ indent = 2 })
+    vim.wait(25)
+    assert.equal(2, #calls)
+    assert.truthy(lines("scopes"):find("answer", 1, true))
+  end)
+
   it("reuses the native scope snapshot only until invalidation", function()
     local scopes = {
       {

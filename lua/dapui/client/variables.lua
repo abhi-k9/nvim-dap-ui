@@ -76,7 +76,13 @@ return function(client)
     "exited",
     "disconnect",
   }) do
-    listen[event](invalidate, { before = true })
+    -- A hidden panel may still hold A's last context while B is selected.
+    -- Drop it if A resumes in the background, without invalidating B.
+    listen[event](function(_, session)
+      if active and (not session or session == active.session) then
+        invalidate()
+      end
+    end, { before = true, include_inactive = true })
   end
   listen.invalidated(store.refresh)
   for _, command in ipairs({ "setVariable", "setExpression" }) do
