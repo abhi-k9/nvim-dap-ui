@@ -76,7 +76,12 @@ jobs:
           if [[ "${{ matrix.neovim }}" == v0.13.0 ]]; then
             fetch nvim-mini/mini.doc d10fb72818860bced5228a736a3ece62f90fae56
           fi
-      - run: ./scripts/test
+      - name: Run tests
+        run: |
+          # Plenary workers can race to create the same swap directory (E303).
+          export XDG_STATE_HOME="$RUNNER_TEMP/state"
+          mkdir -p "$XDG_STATE_HOME/nvim/swap"
+          ./scripts/test
       - name: Check generated help
         if: matrix.neovim == 'v0.13.0'
         run: |
