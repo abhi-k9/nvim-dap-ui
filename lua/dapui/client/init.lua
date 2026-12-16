@@ -36,11 +36,18 @@ local proxied_session_keys = {
 }
 
 ---@return dapui.SessionProxy
-local function create_session_proxy(session)
+local function create_session_proxy(source)
+  -- LuaJIT weak-key tables do not break a value -> key cycle. A proxy can
+  -- outlive its session in a hidden canvas, so it must not own the session.
+  local backing = setmetatable({ source }, { __mode = "v" })
   return setmetatable({}, {
     __index = function(_, key)
       if not proxied_session_keys[key] then
         return nil
+      end
+      local session = backing[1]
+      if not session then
+        return
       end
       local value = session[key]
       if type(value) == "function" then
@@ -168,6 +175,19 @@ local function create_client(session_factory, breakpoints)
   -- Record the next outgoing sequence at stop boundaries to reject late
   -- replies even when an adapter recycles frame IDs.
   local boundary = setmetatable({}, { __mode = "k" })
+  -- Keep identity stable through A -> B -> A switches. Session IDs can be
+  -- reused, and clearing global UI state on a switch loses paused sessions.
+  local proxies = setmetatable({}, { __mode = "k" })
+  local function proxy_for(session)
+    if not session then
+      return
+    end
+    if not proxies[session] then
+      proxies[session] = create_session_proxy(session)
+    end
+    return proxies[session]
+  end
+
   local function listen_for(selected)
     return setmetatable({}, {
       __index = function(_, event)
@@ -189,7 +209,7 @@ local function create_client(session_factory, breakpoints)
 
           local wrap = function(inner)
             listeners[key][listener_id] = function(session, ...)
-              if selected and session ~= session_factory() then
+              if selected and not opts.include_inactive and session ~= session_factory() then
                 return
               end
               if inner(session, ...) then
@@ -198,12 +218,21 @@ local function create_client(session_factory, breakpoints)
             end
           end
 
+          -- A pane tracking several sessions needs the originating proxy,
+          -- including when termination has already changed the selection.
+          local function notify(session, ...)
+            if opts.include_inactive then
+              local payload = ...
+              return listener(payload, proxy_for(session))
+            end
+            return listener(...)
+          end
           if is_event then
             wrap(function(session, ...)
               if opts.boundary then
                 boundary[session] = session.seq
               end
-              return listener(...)
+              return notify(session, ...)
             end)
           else
             wrap(function(session, err, body, req, req_seq)
@@ -223,7 +252,7 @@ local function create_client(session_factory, breakpoints)
                   return
                 end
               end
-              return listener({ error = err, response = body, request = req, seq = req_seq })
+              return notify(session, { error = err, response = body, request = req, seq = req_seq })
             end)
           end
         end
@@ -231,7 +260,6 @@ local function create_client(session_factory, breakpoints)
     })
   end
 
-  local last_session, proxy
   local client = setmetatable({
     breakpoints = create_breakpoints_proxy(breakpoints, session_factory),
     request = request,
@@ -246,13 +274,7 @@ local function create_client(session_factory, breakpoints)
   }, {
     __index = function(_, key)
       if key == "session" then
-        local session = session_factory()
-        -- Cache the proxy by identity so renderers can detect a session switch.
-        if session ~= last_session then
-          last_session = session
-          proxy = session and create_session_proxy(session)
-        end
-        return proxy
+        return proxy_for(session_factory())
       end
     end,
   })

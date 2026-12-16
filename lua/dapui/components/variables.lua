@@ -8,7 +8,7 @@ local nio = require("nio")
 return function(client, send_ready)
   -- Expansion and value highlighting follow a displayed path across stops.
   -- Page limits and pending edits belong to the current frame's references.
-  local expanded_children = {}
+  local default_expansion = {}
   local page_context
   local limits = {}
   local previous_size
@@ -20,11 +20,11 @@ return function(client, send_ready)
   local prompt_fill
   local history = util.value_history()
 
-  local function reference_prefix(path, variable)
+  local function reference_prefix(expanded, variable)
     if variable.variablesReference == 0 then
       return " "
     end
-    return config.icons[expanded_children[path] and "expanded" or "collapsed"]
+    return config.icons[expanded and "expanded" or "collapsed"]
   end
 
   -- Even an adapter that rejects ranges may return tens of thousands of
@@ -74,7 +74,10 @@ return function(client, send_ready)
     return children, #children < total
   end
 
-  local function render(canvas, parent_path, parent, indent)
+  local function render(canvas, parent_path, parent, indent, expansion)
+    -- Scopes supply a session-local tree. Page limits, edits and values still
+    -- follow the shorter-lived variable context, even when a handle is reused.
+    local expanded_children = expansion or default_expansion
     if not canvas:current() then
       return
     end
@@ -117,7 +120,9 @@ return function(client, send_ready)
         end
       end
       canvas.actions.collapse_all = function()
-        expanded_children = {}
+        for key in pairs(expanded_children) do
+          expanded_children[key] = nil
+        end
         if collapse then
           collapse()
         else
@@ -133,7 +138,7 @@ return function(client, send_ready)
 
       canvas:write({
         string.rep(" ", indent),
-        { reference_prefix(var_path, variable), group = "DapUIDecoration" },
+        { reference_prefix(expanded_children[var_path], variable), group = "DapUIDecoration" },
         " ",
         { variable.name, group = "DapUIVariable" },
       })
@@ -187,7 +192,7 @@ return function(client, send_ready)
       end
 
       if expanded_children[var_path] and variable.variablesReference ~= 0 then
-        render(canvas, var_path, variable, indent + config.render.indent)
+        render(canvas, var_path, variable, indent + config.render.indent, expanded_children)
       end
     end
     if more then
@@ -204,7 +209,7 @@ return function(client, send_ready)
   return {
     render = render,
     reset = function()
-      expanded_children, limits = {}, {}
+      default_expansion, limits = {}, {}
       history = util.value_history()
       prompt_func, prompt_fill = nil, nil
     end,

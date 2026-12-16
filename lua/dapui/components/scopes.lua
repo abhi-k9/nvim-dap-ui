@@ -1,99 +1,172 @@
 local config = require("dapui.config")
+
+-- DAP has no durable scope ID. A role follows the user across frames, even
+-- when source ranges, counts and handles change. Identical siblings can only
+-- be distinguished by occurrence within that role.
+local function scope_keys(scopes)
+  local counts, keys = {}, {}
+  for i, scope in ipairs(scopes) do
+    local role = vim.json.encode({ scope.name, scope.presentationHint or "" })
+    counts[role] = (counts[role] or 0) + 1
+    keys[i] = role .. counts[role]
+  end
+  return keys
+end
+
 ---@param client dapui.DAPClient
 return function(client, send_ready)
   local listen = client.on or client.listen
   local render_vars = require("dapui.components.variables")(client, send_ready)
-  local closed_scopes = {}
+  local sessions = setmetatable({}, { __mode = "k" })
+  local all_sessions = { include_inactive = true }
 
-  ---@param scope dapui.types.Scope
-  local function scope_prefix(scope)
-    if scope.indexedVariables == 0 then
-      return " "
+  local function state_for(session)
+    if not sessions[session] then
+      sessions[session] =
+        { closed = {}, children = {}, frames = setmetatable({}, { __mode = "k" }) }
     end
-    return config.icons[closed_scopes[scope.name] and "collapsed" or "expanded"]
+    return sessions[session]
   end
 
-  local snapshot
-  listen.scopes(function(args)
-    local session = client.session
+  local function redraw(session)
+    if session == client.session then
+      send_ready()
+    end
+  end
+
+  listen.scopes(function(args, session)
+    session = session or client.session
     local frame = session and session.current_frame
-    if not frame or not args.response or not args.response.scopes then
+    if not frame or args.error or not args.response or not args.response.scopes then
       return
     end
-    if
-      snapshot
-      and snapshot.frame == frame
-      and args.seq
-      and snapshot.seq
-      and args.seq < snapshot.seq
-    then
+    local state = state_for(session)
+    local previous = state.frames[frame]
+    if state.ended or (previous and args.seq and previous.seq and args.seq <= previous.seq) then
       return
     end
     local scopes = args.response.scopes
-    snapshot = { frame = frame, session = session, scopes = scopes, seq = args.seq }
-    for _, scope in ipairs(scopes) do
-      if scope.expensive then
-        closed_scopes[scope.name] = true
-      end
-    end
+    local snapshot = { scopes = scopes, seq = args.seq, keys = scope_keys(scopes) }
+    state.frames[frame] = snapshot
     -- nvim-dap has already requested each inexpensive scope if it attached
     -- this exact list to the frame. Give those replies a chance to arrive.
     if frame.scopes == scopes then
-      local pending = snapshot
-      pending.waiting = true
-      vim.defer_fn(function()
-        if snapshot == pending and pending.waiting then
-          pending.waiting = false
-          send_ready()
+      for _, scope in ipairs(scopes) do
+        if not scope.expensive and not scope.variables then
+          snapshot.waiting = true
+          vim.defer_fn(function()
+            if
+              sessions[session] == state
+              and state.frames[frame] == snapshot
+              and snapshot.waiting
+            then
+              snapshot.waiting = false
+              redraw(session)
+            end
+          end, 150)
+          break
         end
-      end, 150)
+      end
     end
-    send_ready()
-  end)
-  listen.variables(function(args)
+    redraw(session)
+  end, all_sessions)
+
+  listen.variables(function(args, session)
+    session = session or client.session
+    local state = sessions[session]
+    local snapshot = state and state.frames[session.current_frame]
     if not snapshot or not snapshot.waiting or not args.request then
       return
     end
-    local ready = true
     for _, scope in ipairs(snapshot.scopes) do
       if not scope.expensive and not scope.variables then
-        ready = false
+        return
       end
     end
-    snapshot.waiting = not ready
-    if ready then
-      send_ready()
-    end
-  end)
-  local function clear()
-    snapshot = nil
-    send_ready()
+    snapshot.waiting = false
+    redraw(session)
+  end, all_sessions)
+
+  -- nvim-dap writes frame.scopes before our after-listener can reject a
+  -- late response. Only fall back to that field when attaching mid-stop.
+  local function new_stop(session)
+    local state = state_for(session)
+    state.frames = setmetatable({}, { __mode = "k" })
+    state.tracking = true
   end
-  listen.terminated(clear)
-  listen.exited(clear)
-  listen.disconnect(clear)
-  listen.continued(clear)
+  listen.stopped(function(event, session)
+    session = session or client.session
+    if not session then
+      return
+    end
+    -- A different thread can stop without replacing the selected frame.
+    if
+      event
+      and event.threadId
+      and session.stopped_thread_id
+      and event.threadId ~= session.stopped_thread_id
+    then
+      return
+    end
+    new_stop(session)
+  end, { before = true, include_inactive = true })
+  listen.continued(function(_, session)
+    session = session or client.session
+    if session and not session.current_frame then
+      new_stop(session)
+    end
+    redraw(session)
+  end, all_sessions)
+  local function finish(_, session)
+    session = session or client.session
+    if not session then
+      return
+    end
+    -- An exited debuggee may still have a frame until termination. Keep the
+    -- console available without resurrecting stale scope handles on redraw.
+    sessions[session] = { ended = true, frames = {} }
+    redraw(session)
+  end
+  listen.initialized(function(_, session)
+    session = session or client.session
+    if sessions[session] and sessions[session].ended then
+      sessions[session] = nil
+    end
+  end, all_sessions)
+  listen.terminated(finish, all_sessions)
+  listen.exited(finish, all_sessions)
+  listen.disconnect(finish, all_sessions)
 
   return {
     ---@param canvas dapui.Canvas
     render = function(canvas)
       local context = client.variables.context()
-      local frame = context.frame
-      if not frame then
+      local frame, session = context.frame, context.session
+      if not frame or not session then
         return
       end
-      local owner = snapshot
-      local current = owner and owner.session == context.session and owner.frame == frame
-      local scopes = current and owner.scopes or frame.scopes
+      local state = state_for(session)
+      if state.ended then
+        return
+      end
+      local owner = state.frames[frame]
+      local scopes = owner and owner.scopes or (not state.tracking and frame.scopes)
       if not scopes then
         return
       end
       canvas:guard(function()
-        return owner == snapshot and context == client.variables.context()
+        return sessions[session] == state
+          and state.frames[frame] == owner
+          and context == client.variables.context()
       end)
+
+      local keys = owner and owner.keys or scope_keys(scopes)
       local function set_all(closed)
-        for _, scope in ipairs(scopes) do
-          closed_scopes[scope.name] = closed
+        for _, key in ipairs(keys) do
+          state.closed[key] = closed
+        end
+        if closed then
+          state.children = {}
         end
         send_ready()
       end
@@ -104,37 +177,43 @@ return function(client, send_ready)
         set_all(true)
       end
       for i, scope in ipairs(scopes) do
-        if not current and scope.expensive and closed_scopes[scope.name] == nil then
-          closed_scopes[scope.name] = true
+        local key = keys[i]
+        -- Only user choices are stored. False is a deliberate expansion,
+        -- while nil follows the latest adapter-provided cost.
+        local closed = state.closed[key]
+        if closed == nil then
+          closed = scope.expensive == true
         end
-        client.variables.seed(context, scope.variablesReference, scope.variables)
         canvas:add_mapping("expand", function()
-          closed_scopes[scope.name] = not closed_scopes[scope.name]
+          state.closed[key] = not closed
           send_ready()
         end)
-
+        local icon = config.icons[closed and "collapsed" or "expanded"]
+        if scope.indexedVariables == 0 and scope.namedVariables == 0 then
+          icon = " "
+        end
         canvas:write({
-          { scope_prefix(scope), group = "DapUIDecoration" },
+          { icon, group = "DapUIDecoration" },
           " ",
           { scope.name, group = "DapUIScope" },
           { ":\n" },
         })
-
-        -- Rendering children issues a variables request on a cache miss.
-        local waiting = current
+        local waiting = owner
           and owner.waiting
           and context.native
           and not scope.expensive
           and not scope.variables
-        if not closed_scopes[scope.name] and not waiting then
-          render_vars.render(canvas, scope.name, scope, config.render.indent)
+        if not closed and not waiting then
+          client.variables.seed(context, scope.variablesReference, scope.variables)
+          render_vars.render(canvas, key, scope, config.render.indent, state.children)
+          if not canvas:current() then
+            return
+          end
         end
-
         if i < #scopes then
           canvas:write("\n")
         end
       end
-
       canvas:remove_line()
     end,
   }
