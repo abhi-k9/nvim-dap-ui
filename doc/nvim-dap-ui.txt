@@ -503,7 +503,9 @@ Parameters~
 dapui.elements.breakpoints                          *dapui.elements.breakpoints*
 
 Lists source breakpoints, including disabled entries and rejection
-messages from the adapter. Disabled entries follow source edits.
+messages from the adapter. Pending edits follow the original sign or
+disabled anchor as lines move. Restart the edit after a replacement,
+a buffer rename, a change of debugger session or another setup call.
 
 Set persist_breakpoints to true to save positions, conditions, log
 messages and enabled state for each file in the project. Files are

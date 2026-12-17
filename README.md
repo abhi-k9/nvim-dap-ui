@@ -217,6 +217,10 @@ Element ID: `breakpoints`
 Disabled breakpoints follow their source lines as you edit. If an adapter
 rejects a breakpoint, its message appears under the row.
 
+Edits follow the original breakpoint if its line moves during a prompt. If
+you replace it, rename its buffer, switch debuggers or rerun setup, start
+the edit again on the current row. You can also edit without a session.
+
 Mappings:
 
 - `open`: Jump to the location the breakpoint is set
