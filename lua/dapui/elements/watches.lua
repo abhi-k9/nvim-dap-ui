@@ -17,6 +17,9 @@ return function(client)
   --- working directory outside Git). Restored watches start collapsed.
   --- Use :cd to change projects. :lcd and :tcd keep the current watch list.
   --- Expression text is stored under stdpath("state")/dapui/watches/.
+  --- Concurrent additions merge in save order. Conflicting edits stay
+  --- local. Copy them, inspect or repair the file named in the warning,
+  --- then use |dapui.elements.watches.reload()| to read it again.
   ---
   --- The default "stop" mode evaluates visible expressions in the selected
   --- frame and caches their results until a stop, edit or invalidation.
@@ -51,6 +54,13 @@ return function(client)
   --- Evaluate visible watches again, including in manual mode.
   function dapui.elements.watches.refresh()
     watches.refresh()
+  end
+
+  --- Replace the current list with saved expressions, discarding local edits.
+  --- Returns false if persistence is disabled or the file cannot be loaded.
+  ---@return boolean
+  function dapui.elements.watches.reload()
+    return watches.reload()
   end
 
   --- Add a new watch expression

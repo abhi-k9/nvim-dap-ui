@@ -17,6 +17,8 @@ return function(client)
   --- Set persist_breakpoints to true to save positions, conditions, log
   --- messages and enabled state for each file in the project. Files are
   --- restored when opened. State lives under stdpath("state")/dapui/breakpoints/.
+  --- On a save conflict, copy local edits and check the file in the warning.
+  --- Reopen the source in a fresh editor before reapplying those edits.
   ---
   --- Mappings:
   --- - `open`: Jump to the location the breakpoint is set
