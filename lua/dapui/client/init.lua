@@ -19,6 +19,7 @@ local types = require("dapui.client.types")
 local next_client_id = 0
 
 ---@class dapui.SessionProxy
+---@field closed? boolean
 ---@field current_frame? dapui.types.StackFrame
 ---@field _frame_set fun(frame: dapui.types.StackFrame)
 ---@field stopped_thread_id integer
@@ -28,6 +29,7 @@ local next_client_id = 0
 -- Expose the session fields used by UI components. Method lookups below bind
 -- the original session as self so callers can use client.session._frame_set(frame).
 local proxied_session_keys = {
+  closed = true,
   current_frame = true,
   _frame_set = true,
   stopped_thread_id = true,
@@ -80,7 +82,7 @@ local function create_breakpoints_proxy(breakpoints, session_factory)
   local function refresh(bufnr)
     local bps = breakpoints.get(bufnr)
     local session = session_factory()
-    if session then
+    if session and not session.closed then
       session:set_breakpoints(bps)
     end
   end

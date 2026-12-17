@@ -28,6 +28,21 @@ end
 function M.attach(points, restore, redraw)
   local group = api.nvim_create_augroup("DapUIBreakpointStore", { clear = true })
   local tracked = {}
+  local function records_for(buf)
+    local records = {}
+    for _, bp in ipairs(points(buf)) do
+      local record = { line = bp.line, disabled = bp.mark ~= nil }
+      for _, field in ipairs(fields) do
+        record[field] = bp[field]
+      end
+      records[#records + 1] = record
+    end
+    table.sort(records, function(a, b)
+      return a.line < b.line
+    end)
+    return records
+  end
+
   local function load(buf)
     if tracked[buf] or not api.nvim_buf_is_loaded(buf) or vim.bo[buf].buftype ~= "" then
       return
@@ -37,8 +52,13 @@ function M.attach(points, restore, redraw)
       return
     end
     local path = M.path(name)
-    local list, writable = store.load(path, decode)
-    tracked[buf] = { path = path, name = name, writable = writable ~= false, loaded = #list > 0 }
+    local list, snapshot = store.load(
+      path,
+      decode,
+      "Copy local changes, review or repair the file and reopen the source in a fresh editor"
+    )
+    local source = { name = name, snapshot = snapshot, previous = {} }
+    tracked[buf] = source
     local existing = {}
     for _, bp in ipairs(points(buf)) do
       existing[bp.line] = true
@@ -49,6 +69,11 @@ function M.attach(points, restore, redraw)
         existing[bp.line] = true
       end
     end
+    -- Existing nvim-dap signs survive setup and win occupied lines locally.
+    -- Do not publish those signs over a newer file on the next passive save.
+    if snapshot and snapshot.raw then
+      source.previous = records_for(buf)
+    end
     if #list > 0 then
       redraw()
     end
@@ -57,23 +82,18 @@ function M.attach(points, restore, redraw)
     local source = tracked[buf]
     if
       not source
-      or not source.writable
+      or not source.snapshot
       or not api.nvim_buf_is_loaded(buf)
       or source.name ~= api.nvim_buf_get_name(buf)
     then
       return
     end
-    local records = {}
-    for _, bp in ipairs(points(buf)) do
-      local record = { line = bp.line, disabled = bp.mark ~= nil }
-      for _, field in ipairs(fields) do
-        record[field] = bp[field]
-      end
-      records[#records + 1] = record
+    local records = records_for(buf)
+    if vim.deep_equal(records, source.previous) then
+      return
     end
-    if source.loaded or #records > 0 then
-      store.save(source.path, records)
-      source.loaded = #records > 0
+    if store.save(source.snapshot, records) then
+      source.previous = records
     end
   end
   local function save_all()

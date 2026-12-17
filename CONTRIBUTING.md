@@ -93,6 +93,14 @@ Try changing the highlight used for a scope name and rerunning the focused
 spec above. Its assertions show both the buffer text and the highlight ranges
 that Neovim receives. [Scopes spec](tests/unit/elements/scopes_spec.lua)
 
+## Reproducing stale debugger edits
+
+Run `./scripts/test tests/unit/breakpoint_ownership_spec.lua` to hold the
+Breakpoints pane's picker and input callbacks while signs move or change.
+Run `./scripts/test tests/unit/project_store_spec.lua` for two embedded
+Neovim editors sharing a disposable project and state directory. RPC calls
+ensure both editors load the same file before the first mutation.
+
 ## Where to make a change
 
 | If you are changing | Start here |

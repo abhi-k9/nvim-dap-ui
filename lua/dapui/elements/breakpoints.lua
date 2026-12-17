@@ -10,11 +10,15 @@ return function(client)
   ---@toc_entry Breakpoints
   ---@text
   --- Lists source breakpoints, including disabled entries and rejection
-  --- messages from the adapter. Disabled entries follow source edits.
+  --- messages from the adapter. Pending edits follow the original sign or
+  --- disabled anchor as lines move. Restart the edit after a replacement,
+  --- a buffer rename, a change of debugger session or another setup call.
   ---
   --- Set persist_breakpoints to true to save positions, conditions, log
   --- messages and enabled state for each file in the project. Files are
   --- restored when opened. State lives under stdpath("state")/dapui/breakpoints/.
+  --- On a save conflict, copy local edits and check the file in the warning.
+  --- Reopen the source in a fresh editor before reapplying those edits.
   ---
   --- Mappings:
   --- - `open`: Jump to the location the breakpoint is set

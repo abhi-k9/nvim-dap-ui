@@ -9,7 +9,8 @@ return function(client, send_ready)
   local api = vim.api
   local ns = api.nvim_create_namespace("dapui.disabled")
   local disabled = {}
-  local storage
+  local storage, pending
+  local disposed = false
   local group = api.nvim_create_augroup("DapUIBreakpoints", { clear = true })
   api.nvim_create_autocmd("BufWipeout", {
     group = group,
@@ -33,11 +34,15 @@ return function(client, send_ready)
     "setDataBreakpoints",
     "breakpoint",
     "stackTrace",
-    "terminated",
-    "exited",
-    "disconnect",
   }) do
     listen[event](send_ready)
+  end
+
+  for _, event in ipairs({ "terminated", "exited", "disconnect" }) do
+    listen[event](function()
+      pending = nil
+      send_ready()
+    end)
   end
 
   local function options(bp)
@@ -95,22 +100,49 @@ return function(client, send_ready)
     return active
   end
 
-  local function current(buf, bp)
-    if not api.nvim_buf_is_loaded(buf) then
-      return
-    end
-    for _, candidate in ipairs(points(buf)) do
-      if
-        bp.mark and candidate == bp
-        or not bp.mark and not candidate.mark and candidate.line == bp.line
-      then
-        return candidate
+  -- nvim-dap returns fresh records without sign IDs. Its signs follow edits
+  -- and get a new ID even on a same-line replacement with identical fields.
+  -- Never act on colliding signs: nvim-dap removes every sign on that line.
+  local function sign_ids(buf)
+    local by_line = {}
+    for _, sign in ipairs(vim.fn.sign_getplaced(buf, { group = "dap_breakpoints" })[1].signs) do
+      if by_line[sign.lnum] == nil then
+        by_line[sign.lnum] = sign.id
+      else
+        by_line[sign.lnum] = false
       end
+    end
+    return by_line
+  end
+
+  local function resolver(buf, name, bp, sign, session)
+    -- Disabled records are edited in place. Snapshot editable fields, but
+    -- ignore adapter verification changes and re-read the current position.
+    local mark, fields = bp.mark, options(bp)
+    return function()
+      if
+        disposed
+        or session ~= client.session
+        or (session and session.closed)
+        or not api.nvim_buf_is_loaded(buf)
+        or api.nvim_buf_get_name(buf) ~= name
+      then
+        return
+      end
+      local ids = not mark and sign_ids(buf)
+      for _, candidate in ipairs(points(buf)) do
+        local owned = mark and candidate == bp
+          or ids and sign and not candidate.mark and ids[candidate.line] == sign
+        if owned and vim.deep_equal(fields, options(candidate)) then
+          return candidate
+        end
+      end
+      send_ready()
     end
   end
 
-  local function toggle(buf, bp)
-    bp = current(buf, bp)
+  local function toggle(buf, current)
+    local bp = current()
     if not bp then
       return
     end
@@ -140,7 +172,22 @@ return function(client, send_ready)
     { key = "logMessage", label = "Log message" },
   }
 
-  local function edit(buf, selected, field)
+  local function edit(buf, current, field)
+    local bp = current()
+    if not bp then
+      return
+    end
+    -- The picker and input are separate asynchronous steps. A newer prompt,
+    -- cancellation or a duplicate callback must not commit an earlier edit.
+    local token = {}
+    pending = token
+    local function consume()
+      if pending ~= token then
+        return false
+      end
+      pending = nil
+      return true
+    end
     if not field then
       vim.ui.select(fields, {
         prompt = "Edit breakpoint",
@@ -148,22 +195,17 @@ return function(client, send_ready)
           return item.label
         end,
       }, function(item)
-        if item then
-          edit(buf, selected, item)
+        if consume() and item then
+          edit(buf, current, item)
         end
       end)
       return
     end
-    local bp = current(buf, selected)
-    if not bp then
-      return
-    end
     vim.ui.input({ prompt = field.label .. ": ", default = bp[field.key] or "" }, function(value)
-      if value == nil then
+      if not consume() or value == nil then
         return
       end
-      -- Reject a stale prompt if its breakpoint disappeared during input.
-      local target = current(buf, selected)
+      local target = current()
       if not target then
         return
       end
@@ -203,6 +245,7 @@ return function(client, send_ready)
 
   return {
     dispose = function()
+      disposed, pending = true, nil
       if storage then
         storage.dispose()
       end
@@ -215,7 +258,8 @@ return function(client, send_ready)
     end,
     ---@param canvas dapui.Canvas
     render = function(canvas)
-      local current_frame = client.session and client.session.current_frame
+      local session = client.session
+      local current_frame = session and session.current_frame
       local source = current_frame and current_frame.source
       -- A positive reference identifies adapter content. Its path may be
       -- identical to a local breakpoint file without representing that file.
@@ -232,11 +276,13 @@ return function(client, send_ready)
         canvas:write(name, { group = "DapUIBreakpointsPath" })
         canvas:write(":\n")
 
+        local ids = sign_ids(buffer)
         for _, bp in ipairs(breakpoints) do
+          local current = resolver(buffer, bufname, bp, ids[bp.line], session)
           local text = vim.api.nvim_buf_get_lines(buffer, bp.line - 1, bp.line, false)
           local function jump_to_bp()
-            local target = current(buffer, bp)
-            if target and api.nvim_buf_get_name(buffer) == bufname then
+            local target = current()
+            if target then
               nio.run(function()
                 client.lib.jump_to_frame({
                   line = target.line,
@@ -249,7 +295,7 @@ return function(client, send_ready)
           if vim.tbl_count(text) ~= 0 then
             canvas:add_mapping("open", jump_to_bp)
             canvas:add_mapping("remove", function()
-              local target = current(buffer, bp)
+              local target = current()
               if not target then
                 return
               end
@@ -261,9 +307,9 @@ return function(client, send_ready)
               changed(buffer)
             end)
             canvas:add_mapping("toggle", function()
-              toggle(buffer, bp)
+              toggle(buffer, current)
             end)
-            canvas:add_mapping("edit", util.partial(edit, buffer, bp))
+            canvas:add_mapping("edit", util.partial(edit, buffer, current))
             canvas:write(string.rep(" ", indent))
             local group
             if bp.mark then
@@ -282,7 +328,7 @@ return function(client, send_ready)
             local function add_info(message, data, field)
               canvas:add_mapping("open", jump_to_bp)
               if field then
-                canvas:add_mapping("edit", util.partial(edit, buffer, bp, field))
+                canvas:add_mapping("edit", util.partial(edit, buffer, current, field))
               end
               canvas:write(whitespace)
               canvas:write(message, { group = "DapUIBreakpointsInfo" })

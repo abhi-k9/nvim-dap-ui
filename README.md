@@ -208,6 +208,10 @@ directory, or that directory outside Git. Use `:cd` to switch lists. `:lcd`
 and `:tcd` keep the same list. Only expressions are stored, in
 `stdpath("state")/dapui/watches/`. Restored watches start collapsed.
 
+When two editors only append watches, the next save keeps both additions in
+save order, including duplicates. The editor that merges them also shows
+the new rows. Index-based edits and removals require an unchanged file.
+
 ### Breakpoints
 
 ![image](https://user-images.githubusercontent.com/24252670/126843577-361645e4-6265-40eb-86dc-d6607512a15e.png)
@@ -216,6 +220,10 @@ Element ID: `breakpoints`
 
 Disabled breakpoints follow their source lines as you edit. If an adapter
 rejects a breakpoint, its message appears under the row.
+
+Edits follow the original breakpoint if its line moves during a prompt. If
+you replace it, rename its buffer, switch debuggers or rerun setup, start
+the edit again on the current row. You can also edit without a session.
 
 Mappings:
 
@@ -233,8 +241,26 @@ Changes in this pane are saved immediately. Changes made through nvim-dap
 are saved on file write, unload, setup or normal exit. Reopening a file
 restores its breakpoints and keeps existing ones on occupied lines.
 
+### Recovering project state
+
 Both persistence options default to `false`. State files contain plain text.
 Keep them private if expressions or conditions include sensitive data.
+
+Saves use a short-lived lock and an atomic rename. If another writer changes
+or deletes the file, the UI refuses conflicting saves. It also leaves malformed
+files alone. A warning names the path. Copy local edits before switching
+projects, reloading or closing Neovim.
+
+- **Watches** — Inspect the file and repair or move it if needed. Run
+  `:lua require("dapui").elements.watches.reload()` to discard local changes
+  and read the file again. A missing file loads an empty list. If the file
+  is unreadable, the current list stays in memory. Reapply your edits.
+- **Breakpoints** — Review the saved positions and conditions, then reopen
+  the source in a fresh editor and reapply your edits. Use only one plugin
+  to persist breakpoints.
+- **Busy lock** — Retry after the other writer finishes. If a crash left an
+  empty `.lock` directory beside the JSON file, remove that directory only
+  after all editors using the file have exited.
 Corrupt files produce a warning and are left untouched.
 
 ### REPL

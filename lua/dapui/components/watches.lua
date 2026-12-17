@@ -10,11 +10,25 @@ return function(client, send_ready)
   local listen = client.on or client.listen
   local render_vars = require("dapui.components.variables")(client, send_ready)
   local store = config.persist_watches and require("dapui.watch_store")
-  local cwd, path, writable
+  local cwd, path, snapshot
   local watches, editing = {}, nil
   local revision = 0
   local owner, results, manual = nil, {}, {}
   local history = util.value_history()
+
+  local function load(project)
+    local list, source = store.load(project)
+    -- Explicit reload of a broken file must not discard unsaved expressions.
+    if not source and project == path then
+      return false
+    end
+    watches, snapshot, path = list, source, project
+    editing, results, manual = nil, {}, {}
+    history = util.value_history()
+    revision = revision + 1
+    render_vars.reset()
+    return source ~= nil
+  end
 
   local function select_project()
     if not store then
@@ -28,19 +42,24 @@ return function(client, send_ready)
     cwd = current
     local project = store.path(cwd)
     if project ~= path then
-      path = project
-      watches, writable = store.load(path)
-      editing, results, manual = nil, {}, {}
-      history = util.value_history()
-      revision = revision + 1
-      render_vars.reset()
+      load(project)
     end
   end
 
-  local function changed(save)
+  local function reload()
+    if not store then
+      return false
+    end
+    cwd = vim.fn.getcwd(-1, -1)
+    local ok = load(store.path(cwd))
+    send_ready()
+    return ok
+  end
+
+  local function changed(operation)
     revision = revision + 1
-    if save and store and writable ~= false then
-      store.save(path, watches)
+    if operation and snapshot then
+      store.save(snapshot, watches, operation == "append")
     end
     send_ready()
   end
@@ -49,7 +68,7 @@ return function(client, send_ready)
     select_project()
     if value and #value > 0 then
       watches[#watches + 1] = { expression = value, expanded = false }
-      changed(true)
+      changed("append")
     end
   end
 
@@ -66,7 +85,7 @@ return function(client, send_ready)
       watches[index] = { expression = value, expanded = watch.expanded }
       render_vars.cancel_edit()
     end
-    changed(true)
+    changed("edit")
   end
 
   local function remove(index)
@@ -81,7 +100,7 @@ return function(client, send_ready)
     render_vars.cancel_edit()
     results[watch], manual[watch] = nil, nil
     table.remove(watches, index)
-    changed(true)
+    changed("remove")
   end
 
   local function toggle(index)
@@ -261,6 +280,7 @@ return function(client, send_ready)
     remove = remove,
     expand = toggle,
     refresh = refresh,
+    reload = reload,
     render = render,
     get = function()
       select_project()
