@@ -7,7 +7,7 @@ a test double; mocks should reflect the nvim-dap API they represent.
 
 ## Running tests
 
-The tests use Neovim, [plenary.nvim](https://github.com/nvim-lua/plenary.nvim),
+The tests use Neovim, [plenary.nvim](https://github.com/abhi-k9/plenary.nvim),
 [nvim-dap](https://github.com/mfussenegger/nvim-dap), and
 [nvim-nio](https://github.com/nvim-neotest/nvim-nio). No debug adapter is required.
 Install or clone these dependencies before running the suite; the test runner
@@ -19,9 +19,16 @@ defines tests on 0.12.0 (the minimum), 0.12.7, and 0.13.0.
 
 ```sh
 git clone https://github.com/abhi-k9/nvim-dap-ui.git
-git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git
-git clone --depth 1 https://github.com/mfussenegger/nvim-dap.git
-git clone --depth 1 https://github.com/nvim-neotest/nvim-nio.git
+# Use fresh directories and the revisions from the test matrix.
+git init -q plenary.nvim
+git -C plenary.nvim fetch -q --depth 1 https://github.com/abhi-k9/plenary.nvim.git 8404d4fbc389a6d70f809dc5998b794b0bc227ab
+git -C plenary.nvim checkout -q --detach FETCH_HEAD
+git init -q nvim-nio
+git -C nvim-nio fetch -q --depth 1 https://github.com/nvim-neotest/nvim-nio.git edcc181a875301dd21840189aa2f2f9ad69fc172
+git -C nvim-nio checkout -q --detach FETCH_HEAD
+git init -q nvim-dap
+git -C nvim-dap fetch -q --depth 1 https://github.com/mfussenegger/nvim-dap.git 844fb68fb8716fb85e68e133668f4f195ac7aa5f
+git -C nvim-dap checkout -q --detach FETCH_HEAD
 cd nvim-dap-ui
 ./scripts/test tests/unit/elements/scopes_spec.lua
 ./scripts/test tests/unit/scope_sessions_spec.lua
@@ -129,22 +136,31 @@ order and the variable context before switching windows or selecting a frame.
 ### Updating Neovim help
 
 When you change public API annotations, regenerate the checked-in help file.
-With the test dependencies installed, run these commands from the repository
-root. The first command installs the help generator once.
+The script starts a clean Neovim instance. Use `DAPUI_TEST_DEPS`
+or install MiniDoc beside the checkout as shown here.
 
 ```sh
-git clone --depth 1 https://github.com/nvim-mini/mini.doc.git ../mini.doc
-nvim --headless --noplugin -i NONE -u tests/init.vim --cmd 'set rtp+=../mini.doc' \
-  -c 'luafile scripts/gendocs.lua' -c 'qa!'
+git init -q ../mini.doc
+git -C ../mini.doc fetch --depth 1 https://github.com/nvim-mini/mini.doc.git d10fb72818860bced5228a736a3ece62f90fae56
+git -C ../mini.doc checkout --detach FETCH_HEAD
+./scripts/docgen
 git diff -- doc/nvim-dap-ui.txt
+```
+
+On Linux x86-64, Docker with BuildKit can also regenerate the help.
+Build from the checkout root. The generator itself runs offline.
+
+```sh
+docker build -t dapui-docs - < Dockerfile
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/app" dapui-docs
 ```
 
 ### Testing protocol type generation
 
-The Python generator has a separate offline test for converting numeric fields
-in the Debug Adapter Protocol schema. With Python 3.10 and the generator's
-dependencies installed (`datamodel-code-generator==0.19.0`, `pydantic<2`, and
-`requests`), run `python3.10 tests/test_generate_types.py` from the repository root.
+Use Python 3.10 and the exact generator packages in the
+[workflow](.github/workflows/workflow.yaml). Run
+`python tests/test_generate_types.py` offline to check numeric types and
+rejection of modified schemas and failed downloads.
 
 ## Profiling redraws
 
@@ -178,13 +194,18 @@ dependencies match the host profile at the time of pinning. When advancing
 them, run `./scripts/test` with the new revisions. The 0.13.0 job also
 regenerates the help with the pinned MiniDoc revision.
 
-For a protocol refresh, update the schema commit and SHA-256 together.
-The generator reads `/tmp/dap-protocol.json` first. Use a clean disposable
-environment and the exact Python packages in the workflow. Run
-`python scripts/generate_types | stylua -` from the repository root and
-review the declarations before replacing the file. The comparison ignores
-only the timestamp in the first line. Validate the workflow with
-`actionlint .github/workflows/workflow.yaml`.
+The generator downloads an immutable DAP schema or reads the file named
+by `DAPUI_PROTOCOL_PATH` for offline generation. Both must match the pinned
+SHA-256 before generating or importing Python code. To upgrade, change the
+revision and checksum in the script and workflow together. Review the diff
+before copying the generated file into place.
+
+```bash
+set -eo pipefail
+out=$(mktemp)
+python scripts/generate_types | stylua - > "$out"
+diff -u lua/dapui/client/types.lua "$out"
+```
 
 ### Optional debugpy smoke test
 

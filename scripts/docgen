@@ -1,4 +1,8 @@
 #!/bin/sh
-
-# Run at the checkout root with mini.doc and the plugin dependencies on runtimepath.
-nvim --headless -c "luafile ./scripts/gendocs.lua" -c 'qa'
+# Match the headless CI environment even when run outside the checkout.
+set -eu
+cd "$(dirname "$0")/.."
+export DAPUI_TEST_DEPS="${DAPUI_TEST_DEPS:-..}"
+exec "${NVIM:-nvim}" --headless -u NONE -i NONE \
+  --cmd 'lua vim.opt.runtimepath:prepend(vim.fn.getcwd()); vim.opt.runtimepath:append(vim.env.DAPUI_TEST_DEPS .. "/mini.doc")' \
+  -l scripts/gendocs.lua

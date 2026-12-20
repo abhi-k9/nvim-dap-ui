@@ -6,14 +6,14 @@ local windows = vim.fn.has("win32") == 1
 
 function M.is_uri(path)
   -- A drive letter is not a URI scheme, even with forward slashes.
-  return path:match("^%a[%w+.-]+:/") ~= nil
+  return type(path) == "string" and path:match("^%a[%w+.-]+:/") ~= nil
 end
 
 local function decode(path)
   if not path:lower():match("^file:/") then
     return path
   end
-  local host = path:match("^.-://([^/]+)")
+  local host = path:match("^%a+://([^/?#]+)")
   if host and host:lower() ~= "localhost" and not host:match("^%a:$") and not windows then
     return path -- Keep a remote authority out of the local filesystem.
   end
@@ -31,7 +31,10 @@ local function decode(path)
 end
 
 function M.name(path)
-  local name = path and decode(path)
+  if type(path) ~= "string" or path:find("\0", 1, true) then
+    return
+  end
+  local name = decode(path)
   if not name or name == "" or name:find("\0", 1, true) then
     return
   end
