@@ -20,29 +20,17 @@ for the release you install.
 
 Install this fork (`abhi-k9/nvim-dap-ui`) alongside nvim-dap and nvim-nio.
 
-[**dein**](https://github.com/Shougo/dein.vim):
-
-```vim
-call dein#add("mfussenegger/nvim-dap")
-call dein#add("nvim-neotest/nvim-nio")
-call dein#add("abhi-k9/nvim-dap-ui")
-```
-
-[**vim-plug**](https://github.com/junegunn/vim-plug)
-
-```vim
-Plug 'mfussenegger/nvim-dap'
-Plug 'nvim-neotest/nvim-nio'
-Plug 'abhi-k9/nvim-dap-ui'
-```
-
-[**packer.nvim**](https://github.com/wbthomason/packer.nvim)
+With Neovim's built-in package manager, add this before setup.
 
 ```lua
-use { "abhi-k9/nvim-dap-ui", requires = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
+vim.pack.add({
+  "https://github.com/mfussenegger/nvim-dap",
+  "https://github.com/nvim-neotest/nvim-nio",
+  "https://github.com/abhi-k9/nvim-dap-ui",
+})
 ```
 
-[**lazy.nvim**](https://github.com/folke/lazy.nvim)
+For [lazy.nvim](https://github.com/folke/lazy.nvim), use this plugin spec.
 
 ```lua
 { "abhi-k9/nvim-dap-ui", dependencies = {"mfussenegger/nvim-dap", "nvim-neotest/nvim-nio"} }
@@ -72,9 +60,8 @@ For LuaLS completions, add `"nvim-dap-ui"` to the library list in
 [lazydev.nvim](https://github.com/folke/lazydev.nvim).
 
 The default icons use [codicons](https://github.com/microsoft/vscode-codicons).
-It's recommended to use this [fork](https://github.com/ChristianChiarulli/neovim-codicons) which fixes alignment issues
-for the terminal. If your terminal doesn't support font fallback and you need to have icons included in your font, you can patch it via [Font Patcher](https://github.com/ryanoasis/nerd-fonts#option-8-patch-your-own-font).
-There is a simple step by step guide [here](https://github.com/mortepau/codicons.nvim#how-to-patch-fonts).
+If your terminal shows empty boxes, use a font with those glyphs or
+set `icons` and `controls.icons` when calling `setup()`.
 
 ## Configuration
 

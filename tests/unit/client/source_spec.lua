@@ -77,6 +77,25 @@ describe("source navigation", function()
     assert.is_nil(selected)
   end)
 
+  nio.tests.it("rejects malformed source names without navigating", function()
+    local count = #api.nvim_list_bufs()
+    for _, path in ipairs({ {}, dir .. "/file\0.lua", "file:///tmp/test%00.lua" }) do
+      jump({ path = path })
+      assert.is_nil(selected)
+      assert.same(original, api.nvim_get_current_buf())
+      assert.same(count, #api.nvim_list_bufs())
+    end
+  end)
+
+  nio.tests.it("decodes file URIs with a nested URL in the query", function()
+    local path = dir .. "/literal #.lua"
+    vim.fn.writefile({ "from disk" }, path)
+    local uri = require("vim.uri")
+    local encoded = (uri.from_fname or uri.uri_from_fname)(path):gsub("^file:///", "file:/")
+    jump({ path = encoded .. "?from=https://example.org" })
+    assert.same("from disk", api.nvim_get_current_line())
+  end)
+
   nio.tests.it("reuses a custom URI verbatim", function()
     local path = "debug+v2://host" .. dir .. "/[x]?key=%23#pos"
     local buf = api.nvim_create_buf(false, true)
