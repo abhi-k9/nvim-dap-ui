@@ -331,17 +331,21 @@ local function change_layout(action, args)
   end
   local height = vim.o.cmdheight
   local focus = vim.api.nvim_get_current_win()
-  local ok, err = pcall(function()
-    for _, layout in ipairs(layouts) do
-      layout:update_sizes()
-    end
+  local focused_pane
+  local ok, err = pcall(windows.change, function()
     -- Open outer layouts last. A single inner layout may need its earlier
     -- siblings moved out of the way to maintain the configured split order.
     local reopen = {}
     if index and action ~= "close" and not layouts[index]:is_open() then
       for i = 1, index - 1 do
-        if layouts[i]:is_open() then
+        local view = layouts[i]:measure()
+        if view and view.tab == vim.api.nvim_get_current_tabpage() then
           reopen[i] = true
+          for pane, win in ipairs(layouts[i].opened_wins) do
+            if win == focus then
+              focused_pane = { layout = layouts[i], index = pane }
+            end
+          end
           layouts[i]:close()
         end
       end
@@ -349,18 +353,23 @@ local function change_layout(action, args)
     for i = #layouts, 1, -1 do
       local layout = layouts[i]
       if not index or i == index then
-        layout[action](layout)
+        layout[action](layout, args)
       elseif reopen[i] then
-        layout:open()
+        layout:open({ restore = true })
       end
     end
-    if action ~= "close" then
-      for _, layout in ipairs(layouts) do
-        layout:resize(args)
+    if action ~= "close" or config.restore_layout then
+      for i, layout in ipairs(layouts) do
+        layout:resize((not index or index == i) and args or nil)
       end
     end
   end)
-  vim.o.cmdheight = height
+  if vim.o.cmdheight ~= height then
+    vim.o.cmdheight = height
+  end
+  if focused_pane then
+    focus = focused_pane.layout.opened_wins[focused_pane.index] or focus
+  end
   if vim.api.nvim_win_is_valid(focus) and vim.api.nvim_get_current_win() ~= focus then
     vim.api.nvim_set_current_win(focus)
   end
@@ -390,6 +399,7 @@ function dapui.close(args)
 end
 
 ---@class dapui.OpenArgs
+---@field restore? boolean Leave missing panes hidden after a temporary close.
 ---@field layout? number Index of layout in config
 ---@field reset? boolean Reset windows to original size
 

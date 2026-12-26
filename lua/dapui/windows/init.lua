@@ -10,6 +10,7 @@ local active_float
 local watching = {}
 local dummy_buf
 local compact
+local resizer
 
 function M.float()
   return active_float
@@ -48,12 +49,12 @@ local function horizontal_layout(height, position, win_states, buffers)
   end
 
   return WindowLayout({
+    position = position,
     layout_type = "horizontal",
     area_state = { size = height, init_size = height },
     win_states = win_states,
     get_win_size = api.nvim_win_get_width,
     get_area_size = api.nvim_win_get_height,
-    set_win_size = api.nvim_win_set_width,
     set_area_size = api.nvim_win_set_height,
     buffers = buffers,
     open_index = open_tray_win,
@@ -67,13 +68,13 @@ local function vertical_layout(width, position, win_states, buffers)
   end
 
   return WindowLayout({
+    position = position,
     layout_type = "vertical",
     area_state = { size = width, init_size = width },
     win_states = win_states,
     get_win_size = api.nvim_win_get_height,
     get_area_size = api.nvim_win_get_width,
     set_area_size = api.nvim_win_set_width,
-    set_win_size = api.nvim_win_set_height,
     buffers = buffers,
     open_index = open_side_win,
   })
@@ -96,7 +97,21 @@ local function force_buffers()
   end
 end
 
+function M.change(operation)
+  if resizer then
+    return resizer.change(operation)
+  end
+  for _, layout in ipairs(M.layouts) do
+    layout:update_sizes()
+  end
+  operation()
+end
+
 function M.reset()
+  if resizer then
+    resizer.stop()
+    resizer = nil
+  end
   api.nvim_create_augroup("DapuiWindowsSetup", { clear = true })
   if active_float then
     active_float:close(true)
@@ -115,11 +130,14 @@ end
 
 -- Resolve buffers lazily. A layout can reference an element registered after setup.
 ---@param element_buffers table<string, fun(): integer>
-function M.setup(element_buffers, reopen)
+function M.setup(element_buffers, reopen, modes)
   M.reset()
   dummy_buf = util.create_buffer("", {})
   compact = use_compact()
   local layout_configs = compact and config.compact_layouts or config.layouts
+  -- Keep preferences for each compact mode. Publish a fresh list on
+  -- every switch so a host cannot replay an obsolete session snapshot.
+  modes = modes or {}
   M.layouts = {}
   for i, layout in ipairs(layout_configs) do
     local buffers = {}
@@ -133,8 +151,10 @@ function M.setup(element_buffers, reopen)
           return elem.buffer()
         end
     end
-    M.layouts[i] = M.area_layout(layout.size, layout.position, layout.elements, buffers)
+    M.layouts[i] = modes[compact] and modes[compact][i]
+      or M.area_layout(layout.size, layout.position, layout.elements, buffers)
   end
+  modes[compact] = M.layouts
   local group = api.nvim_create_augroup("DapuiWindowsSetup", {})
   if config.compact_layouts and reopen then
     api.nvim_create_autocmd("VimResized", {
@@ -146,22 +166,26 @@ function M.setup(element_buffers, reopen)
         local opened = {}
         for i, layout in ipairs(M.layouts) do
           if layout:is_open() then
-            opened[i] = true
+            opened[i] = layout.tab
           end
         end
         local all_open = vim.tbl_count(opened) == #M.layouts and #M.layouts > 0
-        M.setup(element_buffers, reopen)
-        if all_open then
-          reopen()
-        else
-          for i = #M.layouts, 1, -1 do
-            if opened[i] then
-              reopen(i)
-            end
+        M.setup(element_buffers, reopen, modes)
+        for i = #M.layouts, 1, -1 do
+          -- A screen resize can happen while another tab has focus. Keep
+          -- matching layouts in their tabs, including on the way back.
+          local tab = opened[i] or (all_open and (M.layouts[i].tab or opened[1]))
+          if tab and api.nvim_tabpage_is_valid(tab) then
+            api.nvim_win_call(api.nvim_tabpage_get_win(tab), function()
+              reopen({ layout = i, restore = true })
+            end)
           end
         end
       end,
     })
+  end
+  if config.restore_layout then
+    resizer = require("dapui.windows.resize")(M.layouts, group)
   end
   if config.force_buffers then
     api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave" }, {
