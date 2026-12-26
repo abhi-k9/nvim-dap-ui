@@ -21,6 +21,8 @@ local dapui = {}
 --- than window size
 ---@field force_buffers boolean Prevents other buffers being loaded into
 --- nvim-dap-ui windows
+---@field restore_layout boolean Restore preferred dimensions after split and screen
+--- changes. Remember manual changes on a stable layout.
 ---@field layouts dapui.Config.layout[] Layouts indexed in configuration order.
 --- Pass the one-based index to open, close, or toggle an individual layout.
 ---@field floating dapui.Config.floating Floating window specific options
@@ -116,6 +118,7 @@ local default_config = {
   element_mappings = {},
   expand_lines = true,
   force_buffers = true,
+  restore_layout = true,
   layouts = {
     {
       -- You can change the order of elements in the sidebar
@@ -261,6 +264,7 @@ function dapui.config.setup(config)
     "persist_breakpoints",
     "expand_lines",
     "force_buffers",
+    "restore_layout",
     "wrap",
   }) do
     vim.validate(key, filled[key], "boolean")

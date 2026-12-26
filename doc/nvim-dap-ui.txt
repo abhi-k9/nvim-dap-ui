@@ -133,6 +133,7 @@ Default values:
       show_previous = false,
       variable_page_size = 100
     },
+    restore_layout = true,
     watch_refresh = "stop",
     wrap = false
   }
@@ -221,6 +222,7 @@ Parameters~
 
                                                                 *dapui.OpenArgs*
 Fields~
+{restore?} `(boolean)` Leave missing panes hidden after a temporary close.
 {layout?} `(number)` Index of layout in config
 {reset?} `(boolean)` Reset windows to original size
 
@@ -305,6 +307,8 @@ this thread count. Zero uses only existing frames. Omit for no limit.
 than window size
 {force_buffers} `(boolean)` Prevents other buffers being loaded into
 nvim-dap-ui windows
+{restore_layout} `(boolean)` Restore preferred dimensions after split and screen
+changes. Remember manual changes on a stable layout.
 {layouts} `(dapui.Config.layout[])` Layouts indexed in configuration order.
 Pass the one-based index to open, close, or toggle an individual layout.
 {floating} `(dapui.Config.floating)` Floating window specific options

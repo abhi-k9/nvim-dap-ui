@@ -1,5 +1,5 @@
 local api = vim.api
-local util = require("dapui.util")
+local splits = require("dapui.windows.splits")
 
 ---@class dapui.WinState
 ---@field id string
@@ -12,6 +12,10 @@ local util = require("dapui.util")
 
 ---@class dapui.WindowLayout
 ---@field opened_wins integer[]
+---@field opened_bufs integer[]
+---@field hidden table<integer,integer>
+---@field position string
+---@field tab? integer
 ---@field buffers table<integer, fun(): integer>
 ---@field win_states table<integer,dapui.WinState>
 ---@field area_state dapui.AreaState
@@ -20,12 +24,15 @@ local util = require("dapui.util")
 ---@field open_index fun(index: number)
 ---@field get_win_size fun(win_id: integer): integer
 ---@field get_area_size fun(win_id: integer): integer
----@field set_win_size fun(win_id: integer, size: integer)
 ---@field set_area_size fun(win_id: integer, size: integer)
 local WindowLayout = {}
 
-function WindowLayout:open()
+function WindowLayout:open(opts)
+  local restore = opts and opts.restore
   if self:is_open() then
+    if restore then
+      return
+    end
     -- Wiping an element can close its split while its siblings stay open.
     -- Split the nearest surviving sibling so other windows keep their IDs.
     for i, old in ipairs(self.opened_wins) do
@@ -44,7 +51,9 @@ function WindowLayout:open()
         api.nvim_win_call(self.opened_wins[neighbor], function()
           vim.cmd((after and "belowright " or "aboveleft ") .. (horizontal and "vsplit" or "split"))
           local win = api.nvim_get_current_win()
-          api.nvim_set_current_buf(get_buffer())
+          local buf = get_buffer()
+          api.nvim_set_current_buf(buf)
+          self.opened_bufs[i] = buf
           self.opened_wins[i] = win
           self:_init_win_settings(win)
         end)
@@ -53,13 +62,22 @@ function WindowLayout:open()
     return
   end
   local cur_win = api.nvim_get_current_win()
+  self.tab = api.nvim_get_current_tabpage()
+  local count = 0
   for i, _ in ipairs(self.win_states) do
-    self.open_index(i)
-    local get_buffer = self.buffers[i]
-    local win_id = api.nvim_get_current_win()
-    api.nvim_set_current_buf(get_buffer())
-    self.opened_wins[i] = win_id
-    self:_init_win_settings(win_id)
+    if restore and self.hidden[i] then
+      -- Retain the invalid ID as a slot for a future explicit open().
+      self.opened_wins[i] = self.hidden[i]
+    else
+      count = count + 1
+      self.open_index(count)
+      local win_id = api.nvim_get_current_win()
+      local buf = self.buffers[i]()
+      api.nvim_set_current_buf(buf)
+      self.opened_bufs[i] = buf
+      self.opened_wins[i] = win_id
+      self:_init_win_settings(win_id)
+    end
   end
   self:resize()
   -- Fails if cur win was floating that closed
@@ -74,103 +92,135 @@ function WindowLayout:force_buffers()
       if api.nvim_buf_is_loaded(bufnr) and api.nvim_buf_is_valid(bufnr) then
         -- A buffer switch during a window autocmd can raise E20 (mark not set).
         -- Continue restoring the remaining panes if Neovim rejects this switch.
-        pcall(api.nvim_win_set_buf, win, bufnr)
+        if pcall(api.nvim_win_set_buf, win, bufnr) then
+          self.opened_bufs[i] = bufnr
+        end
       end
     end
   end
 end
 
-function WindowLayout:_total_size()
-  local total_size = 0
-  for _, open_win in ipairs(self.opened_wins) do
-    local success, win_size = pcall(self.get_win_size, open_win)
-    total_size = total_size + (success and win_size or 0)
-  end
-  return total_size
-end
-
-function WindowLayout:_area_size()
-  for _, win in ipairs(self.opened_wins) do
-    local success, area_size = pcall(self.get_area_size, win)
-    if success then
-      return area_size
+-- Read live geometry without resolving element getters. Some getters create
+-- buffers or even splits. A replacement buffer no longer belongs to this pass.
+function WindowLayout:measure()
+  local vertical = self.layout_type == "vertical"
+  local view = { sizes = {}, total = 0, complete = true }
+  for i, win in ipairs(self.opened_wins) do
+    if not api.nvim_win_is_valid(win) then
+      view.complete = false
+    else
+      local tab = api.nvim_win_get_tabpage(win)
+      local row, col = unpack(api.nvim_win_get_position(win))
+      local area = self.get_area_size(win)
+      local edge = vertical and col or row
+      if self.position == "bottom" or self.position == "right" then
+        edge = edge + area
+      end
+      if
+        tab ~= self.tab
+        or api.nvim_win_get_buf(win) ~= self.opened_bufs[i]
+        or api.nvim_win_get_config(win).relative ~= ""
+        or (view.tab and (view.tab ~= tab or view.area ~= area or view.edge ~= edge))
+      then
+        return
+      end
+      view.tab, view.area, view.edge = tab, area, edge
+      view.win = view.win or win
+      view.sizes[i] = self.get_win_size(win)
+      view.total = view.total + view.sizes[i]
     end
   end
-  return 0
+  if view.win then
+    return view
+  end
+end
+
+function WindowLayout:target()
+  local size = self.area_state.size
+  if size >= 1 then
+    return size
+  end
+  local extent = vim.o.columns - 1
+  if self.layout_type == "horizontal" then
+    extent = vim.o.lines - (vim.o.laststatus > 0 and 2 or 1) - (vim.o.tabline == "" and 0 or 1)
+  end
+  return math.max(1, math.floor(extent * size))
 end
 
 function WindowLayout:resize(opts)
-  opts = opts or {}
-  if opts.reset then
+  if opts and opts.reset then
     self.area_state.size = self.area_state.init_size
+    for _, state in ipairs(self.win_states) do
+      state.size = state.init_size
+    end
   end
-  if not self:is_open() then
+  local view = self:measure()
+  if not view then
     return
   end
-
-  -- A fractional area size uses the editor dimensions on this open or reset.
-  -- update_sizes records the resulting width or height for subsequent opens.
-  if self.area_state.size < 1 then
-    if self.layout_type == "vertical" then
-      local left = 1
-      local right = vim.opt.columns:get()
-      self.area_state.size = math.floor((right - left) * self.area_state.size)
-    elseif self.layout_type == "horizontal" then
-      local top = vim.opt.tabline:get() == "" and 0 or 1
-      local bottom = vim.opt.lines:get() - (vim.opt.laststatus:get() > 0 and 2 or 1)
-      self.area_state.size = math.floor((bottom - top) * self.area_state.size)
-    else
-      error("Unknown layout type")
-    end
+  local size = self:target()
+  if not (opts and opts.panes_only) and view.area ~= size then
+    self.set_area_size(view.win, size)
+    view = self:measure()
   end
-
-  self.set_area_size(self.opened_wins[1], math.max(1, self.area_state.size))
-  local total_size = self:_total_size()
-  for i, win_state in ipairs(self.win_states) do
-    local win_size = opts.reset and win_state.init_size or win_state.size or 1
-    win_size = util.round(win_size * total_size)
-    if win_size == 0 then
-      win_size = 1
+  if view and view.complete and #self.opened_wins > 1 then
+    local panes = {}
+    for i, win in ipairs(self.opened_wins) do
+      panes[i] = { win = win, buf = self.opened_bufs[i], size = self.win_states[i].size }
     end
-    self.set_win_size(self.opened_wins[i], win_size)
+    local function divide()
+      splits.divide(panes, self.layout_type == "horizontal")
+    end
+    if view.tab == api.nvim_get_current_tabpage() then
+      divide()
+    else
+      api.nvim_win_call(view.win, divide)
+    end
   end
 end
 
 function WindowLayout:update_sizes()
-  if not self:is_open() then
+  local view = self:measure()
+  if not view or not view.complete or view.area == 0 or view.total == 0 then
     return
   end
-  -- A surviving split temporarily occupies space reserved for a wiped sibling.
-  for _, win in ipairs(self.opened_wins) do
-    if not api.nvim_win_is_valid(win) then
-      return
-    end
-  end
-  local area_size = self:_area_size()
-  if area_size == 0 then
+  self.area_state.size = view.area
+  self:update_shares(view)
+end
+
+function WindowLayout:update_shares(view)
+  if view.total == 0 then
     return
   end
-  self.area_state.size = area_size
-  local total_size = self:_total_size()
-  for i, win_state in ipairs(self.win_states) do
-    local win = self.opened_wins[i]
-    win_state.size = self.get_win_size(win) / total_size
+  for i, state in ipairs(self.win_states) do
+    state.size = view.sizes[i] / view.total
   end
 end
 
 function WindowLayout:close()
+  -- Snapshot omissions before WinClosed hooks can close other siblings.
+  self.hidden = {}
+  if self:is_open() then
+    for i, win in ipairs(self.opened_wins) do
+      if not api.nvim_win_is_valid(win) then
+        self.hidden[i] = win
+      end
+    end
+  end
   local current_win = api.nvim_get_current_win()
-  for _, win in pairs(self.opened_wins) do
-    local win_exists = api.nvim_win_is_valid(win)
-
-    if win_exists then
+  for i, win in ipairs(self.opened_wins) do
+    if
+      api.nvim_win_is_valid(win)
+      and api.nvim_win_get_tabpage(win) == self.tab
+      and api.nvim_win_get_buf(win) == self.opened_bufs[i]
+    then
       if win == current_win then
         vim.cmd("stopinsert") -- Prompt buffers act poorly when closed in insert mode, see #33
       end
       pcall(api.nvim_win_close, win, true)
     end
   end
-  self.opened_wins = {}
+  self.opened_wins, self.opened_bufs = {}, {}
 end
 
 ---@return boolean
@@ -212,7 +262,7 @@ function WindowLayout:_init_win_settings(win)
 end
 
 function WindowLayout:new(layout)
-  layout.opened_wins = {}
+  layout.opened_wins, layout.opened_bufs, layout.hidden = {}, {}, {}
   setmetatable(layout, self)
   self.__index = self
   return layout

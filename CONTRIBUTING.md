@@ -119,6 +119,52 @@ ensure both editors load the same file before the first mutation.
 | Test fixtures | [Test helpers](lua/dapui/tests) supply adapter responses and inspect real Neovim buffers. [Unit specs](tests/unit) include element, client, and window examples. |
 | Help text or protocol types | [Help generation](scripts/gendocs.lua) reads triple-dash annotations from the public modules. Use ordinary two-dash comments for implementation notes. [Type generation](scripts/generate_types) produces [protocol declarations](lua/dapui/client/types.lua) from the Debug Adapter Protocol schema. |
 
+### Following a layout resize
+
+Start with [the resize specs](tests/unit/windows/resize_spec.lua). A layout
+owns a set of window and buffer IDs in one tab. A sidebar owns its width
+and divides its height. A tray owns its height and divides its width.
+[WindowLayout](lua/dapui/windows/layout.lua) keeps the configured values
+for reset and separate preferences for later opens. Compact and normal
+layouts keep their own preferences. A new setup discards both.
+
+[The resize controller](lua/dapui/windows/resize.lua) compares the last
+observed geometry with the live grid and split tree. Neovim reports which
+windows changed, without identifying the command that changed them.
+
+1. WinNew, WinClosed, WinResized, VimResized and TabEnter queue one scheduled
+   pass. WinClosed runs before Neovim distributes the space. Remember the
+   affected tab even if a split opens and closes in one turn.
+2. Read every layout before writing any sizes. A new tree or grid, or a
+   moving outer border, invalidates the previous geometry. Restore the tab's
+   areas in configuration order so the outer sidebar leaves the tray its
+   new width. A change in total space along the divided axis only requires
+   redistributing the panes.
+3. On a stable tree and grid, a change at the inner edge sets a preferred
+   size. A divider movement at constant total space sets new proportions.
+   This includes addressed commands and drags from a neighboring split.
+   Simultaneous structural and manual changes are ambiguous. The structural
+   change takes precedence. A minimum-sized panel can stay collapsed until
+   the next layout change without replacing its preferred size.
+4. [Split sizing](lua/dapui/windows/splits.lua) moves internal separators
+   in screen order. It skips unchanged borders and leaves incomplete groups
+   alone. Explicit panel operations also preserve the proportions and fixed
+   sizes of a surviving flat row or column of editors. Neovim manages
+   compound grids. Never resolve element getters while measuring. They can
+   create buffers and windows.
+5. Record the actual result, including rounding and clamping, separately
+   from preferences. A WinResized from those writes then has nothing to do.
+   The automatic path never opens panels, renders elements or requests
+   adapter data. A synchronous open, close or toggle consumes queued work
+   before mutating windows. The guard and command height are restored on
+   failure. Setup and VimLeavePre invalidate queued callbacks.
+
+Run `./scripts/test tests/unit/windows/resize_spec.lua` to check a failing
+callback, a same-turn close, partial layouts and tab ownership. For an
+attached UI, open both default layouts at 120 columns with one file.
+Open and close a 32-column left split. The sidebar, file and console should
+return to 40, 79 and 39 columns with their original window IDs.
+
 ### Debugging source navigation
 
 Start with [the navigation tests](tests/unit/client/source_spec.lua) and

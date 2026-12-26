@@ -285,6 +285,24 @@ require("dapui").open({ layout = 1 })
 require("dapui").toggle({ layout = 2 })
 ```
 
+### Resizing panels
+
+With `restore_layout = true` (the default), opening or closing a file tree
+keeps the sidebar at its preferred width and divides the remaining tray
+space between the REPL and console. Fixed sizes use cells. Fractional sizes
+follow the editor grid until you adjust the panel yourself.
+
+Use `:vertical resize 48` in the sidebar or drag its inner border.
+You can also address a split from another window. Resize the divider
+between panes to change their proportions. These choices last across
+toggles. Use `require("dapui").open({ reset = true })` to restore the
+configured sizes. On small screens Neovim can temporarily clamp them.
+
+Automatic resizing leaves closed panes alone. Use `open()` to restore a
+missing pane. Integrations that temporarily call `close()` can use
+`open({ restore = true })` to keep individual panes hidden. Set
+`restore_layout = false` if another plugin manages split sizes.
+
 ### Compact layouts
 
 To switch automatically on resize, set `compact_layouts`. The default threshold
