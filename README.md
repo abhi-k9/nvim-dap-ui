@@ -158,6 +158,12 @@ The Stacks pane groups frames by thread and shows the stopped thread first.
 Use `o` on a frame to jump to its source. Press `t` on a thread or one of
 its frames to show or hide frames the adapter marks as subtle.
 
+Adapters with many threads may spend time fetching missing stacks at each
+stop. Set `stacks_request_limit = 10` in `setup()` to skip those extra requests
+when the session has more than ten threads. Thread names and available frames
+remain visible. Use `0` to disable all fallback requests or omit the option
+to keep the default unlimited behavior. This does not limit nvim-dap itself.
+
 Stacks and Breakpoints use literal source names. For example, stopping in
 `sample[1].lua` leaves the breakpoint in `sample1.lua` unhighlighted.
 Navigation reuses a loaded file with unsaved edits. If an adapter supplies

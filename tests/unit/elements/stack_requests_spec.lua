@@ -64,6 +64,30 @@ describe("stackTrace fallback requests", function()
     end
   end)
 
+  nio.tests.it("limits fallback requests without hiding threads or native frames", function()
+    local config = require("dapui.config")
+    assert.False(pcall(config.setup, { stacks_request_limit = 1.5 }))
+    config.setup({ stacks_request_limit = 0 })
+    stacks.render()
+    assert.equal(0, requests)
+    assert.truthy(lines()[1]:find("worker", 1, true))
+
+    config.setup({ stacks_request_limit = 1 })
+    local native =
+      { id = 9, name = "native worker", frames = { { id = 9, name = "native frame" } } }
+    session.threads[9] = native
+    notify("threads", nil, { threads = { thread, native } })
+    stacks.render()
+    assert.equal(0, requests)
+    assert.truthy(table.concat(lines(), " "):find("native frame", 1, true))
+
+    config.setup({ stacks_request_limit = 2 })
+    stacks.render()
+    stacks.render()
+    assert.equal(1, requests)
+    config.setup({})
+  end)
+
   nio.tests.it("reuses only stopped stacks and refetches after stepping", function()
     stacks.render()
     local initial = lines()

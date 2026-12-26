@@ -6,7 +6,7 @@ return function(client)
   return {
     ---@async
     ---@param canvas dapui.Canvas
-    render = function(canvas, thread_id, show_subtle, indent, fetched_frames)
+    render = function(canvas, thread_id, show_subtle, indent, fetched_frames, fetch)
       if not client.session then
         return
       end
@@ -21,7 +21,7 @@ return function(client)
       -- Prefer frames supplied by nvim-dap. Keep our fallback on the render
       -- context so invalidating it never modifies nvim-dap's thread state.
       local frames = thread.frames or (thread.stopped and fetched_frames[thread])
-      if not frames then
+      if not frames and fetch then
         local success, response = pcall(client.request.stackTrace, { threadId = thread_id })
         frames = success and response and response.stackFrames
         if frames and thread.stopped then
