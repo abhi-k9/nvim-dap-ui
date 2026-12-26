@@ -75,6 +75,9 @@ return function(client, send_ready)
         context = { session = session, frame = frame, threads = session_threads, frames = {} }
       end
       local owner = context
+      -- Count the session map once per render, including sparse thread IDs.
+      local limit = config.stacks_request_limit
+      local fetch = not limit or vim.tbl_count(session_threads or {}) <= limit
       -- stackTrace can yield. Check ownership after each thread before the
       -- caller publishes this canvas or we request another thread's frames.
       local function current()
@@ -98,7 +101,8 @@ return function(client, send_ready)
           thread.id,
           subtle_threads[thread.id] or false,
           indent + config.render.indent,
-          owner.frames
+          owner.frames,
+          fetch
         )
 
         local last_line = canvas:length()

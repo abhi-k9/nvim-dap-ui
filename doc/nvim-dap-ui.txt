@@ -294,6 +294,8 @@ or only on explicit refresh.
 {compact_layouts?} `(dapui.Config.layout[])` Use these layouts when the
 editor is narrower than compact_width. Omit to keep one layout list.
 {compact_width} `(integer)` Switch to compact_layouts below this editor width
+{stacks_request_limit?} `(integer)` Skip fallback stackTrace requests above
+this thread count. Zero uses only existing frames. Omit for no limit.
 {persist_watches} `(boolean)` Save watch expressions per project
 {wrap} `(boolean)` Whether or not to wrap UI text
 {icons} `(dapui.Config.icons)`

@@ -10,6 +10,8 @@ local dapui = {}
 ---@field compact_layouts? dapui.Config.layout[] Use these layouts when the
 --- editor is narrower than compact_width. Omit to keep one layout list.
 ---@field compact_width integer Switch to compact_layouts below this editor width
+---@field stacks_request_limit? integer Skip fallback stackTrace requests above
+--- this thread count. Zero uses only existing frames. Omit for no limit.
 ---@field persist_watches boolean Save watch expressions per project
 ---@field wrap boolean Whether or not to wrap UI text
 ---@field icons dapui.Config.icons
@@ -267,6 +269,9 @@ function dapui.config.setup(config)
     filled.watch_refresh == "stop" or filled.watch_refresh == "manual",
     "Invalid watch_refresh"
   )
+  if filled.stacks_request_limit ~= nil then
+    integer("stacks_request_limit", filled.stacks_request_limit, 0)
+  end
   integer("compact_width", filled.compact_width, 1)
   for _, key in ipairs({ "max_width", "max_height" }) do
     if filled.floating[key] ~= nil then
