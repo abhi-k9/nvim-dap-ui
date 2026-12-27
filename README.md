@@ -310,6 +310,25 @@ tool sharing a column with a flexible file follows the file's width. Use
 windows with internal dividers keeps Neovim's native sizing. This protection applies during open, close and toggle
 even when automatic panel restoration is off.
 
+### Temporarily hiding panels
+
+Use `dapui.suspend()` around a session save. It closes the debugger
+splits and returns a function that restores visible panes in their
+original tabs, including the focused pane. The debuggee keeps running.
+
+```lua
+local resume = require("dapui").suspend()
+local ok, err = pcall(vim.cmd.mksession, { args = { "Session.vim" }, bang = true })
+resume()
+if not ok then error(err) end
+```
+
+For separate save hooks, keep the function until completion, including a
+failed or cancelled save. Discard it on shutdown. It runs at most once.
+A newer open, close, toggle, suspension, setup, compact layout change or
+debug session switch cancels it. Closed tabs stay closed. Floating windows
+and the debuggee's lifetime remain independent of this operation.
+
 ### Compact layouts
 
 To switch automatically on resize, set `compact_layouts`. The default threshold

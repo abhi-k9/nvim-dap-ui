@@ -197,23 +197,29 @@ function WindowLayout:update_shares(view)
   end
 end
 
+function WindowLayout:owns_window(index)
+  local win = self.opened_wins[index]
+  return win ~= nil
+    and api.nvim_win_is_valid(win)
+    and api.nvim_win_get_tabpage(win) == self.tab
+    and api.nvim_win_get_buf(win) == self.opened_bufs[index]
+end
+
 function WindowLayout:close()
   -- Snapshot omissions before WinClosed hooks can close other siblings.
   self.hidden = {}
   if self:is_open() then
-    for i, win in ipairs(self.opened_wins) do
-      if not api.nvim_win_is_valid(win) then
-        self.hidden[i] = win
+    for i in ipairs(self.opened_wins) do
+      if not self:owns_window(i) then
+        -- A valid ID may now belong to an editor. Keep an invalid slot
+        -- so a later explicit open can recreate just this pane.
+        self.hidden[i] = -1
       end
     end
   end
   local current_win = api.nvim_get_current_win()
   for i, win in ipairs(self.opened_wins) do
-    if
-      api.nvim_win_is_valid(win)
-      and api.nvim_win_get_tabpage(win) == self.tab
-      and api.nvim_win_get_buf(win) == self.opened_bufs[i]
-    then
+    if self:owns_window(i) then
       if win == current_win then
         vim.cmd("stopinsert") -- Prompt buffers act poorly when closed in insert mode, see #33
       end
