@@ -303,6 +303,13 @@ missing pane. Integrations that temporarily call `close()` can use
 `open({ restore = true })` to keep individual panes hidden. Set
 `restore_layout = false` if another plugin manages split sizes.
 
+Panel operations also respect a neighboring sidebar's live width. Use
+`:setlocal winfixwidth` in each window of a stacked sidebar. A horizontal
+tool sharing a column with a flexible file follows the file's width. Use
+`:setlocal winfixheight` to preserve the tool's height. A grid of fixed
+windows with internal dividers keeps Neovim's native sizing. This protection applies during open, close and toggle
+even when automatic panel restoration is off.
+
 ### Compact layouts
 
 To switch automatically on resize, set `compact_layouts`. The default threshold

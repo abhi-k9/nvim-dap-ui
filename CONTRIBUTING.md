@@ -152,9 +152,8 @@ windows changed, without identifying the command that changed them.
 4. [Split sizing](lua/dapui/windows/splits.lua) moves internal separators
    in screen order. It skips unchanged borders and leaves incomplete groups
    alone. Explicit panel operations also preserve the proportions and fixed
-   sizes of a surviving flat row or column of editors. Neovim manages
-   compound grids. Never resolve element getters while measuring. They can
-   create buffers and windows.
+   sizes of a surviving flat row or column of editors. Never resolve
+   element getters while measuring. They can create buffers and windows.
 5. Record the actual result, including rounding and clamping, separately
    from preferences. A WinResized from those writes then has nothing to do.
    The automatic path never opens panels, renders elements or requests
@@ -167,6 +166,34 @@ callback, a same-turn close, partial layouts and tab ownership. For an
 attached UI, open both default layouts at 120 columns with one file.
 Open and close a 32-column left split. The sidebar, file and console should
 return to 40, 79 and 39 columns with their original window IDs.
+
+### Protecting adjacent editor columns
+
+Closing the tray first can leave the debugger sidebar next to a fixed
+column. When the sidebar closes, Neovim can give that column all 40 cells
+and the separator. A 32-column explorer then occupies 73 columns.
+
+For explicit operations, [the window manager](lua/dapui/windows/init.lua)
+captures the current tab and tabs with open debugger panels. It restores
+editor sizes before the controller records its next observation, even if
+the operation failed. A replacement setup invalidates the old snapshot.
+Setup and compact mode also use this path to close existing layouts.
+
+1. Remove the debugger window IDs from each split tree. A row divides
+   width. A column stacks windows that share one width.
+2. Save the live width of each independent fixed child of a row. A stack
+   qualifies when all its members set `winfixwidth`. One window can move
+   its shared border. Skip a fixed grid with its own vertical dividers.
+   Repeat on the other axis for `winfixheight`. A bottom tool can then
+   keep its height while its width follows the file above it.
+3. After the operation, check the tab, membership, buffers and fixed
+   options again. A surviving column can be restored even if a different
+   editor changed buffers. Leave unrelated tabs and floats alone.
+4. Discard the snapshot. This lets a manual adjustment or a clamped width
+   become the next starting point. Deferred resize events never replay it.
+
+Run `./scripts/test tests/unit/windows/columns_spec.lua` to exercise
+partial closes, inactive tabs, failure cleanup and replacement buffers.
 
 ### Debugging source navigation
 
