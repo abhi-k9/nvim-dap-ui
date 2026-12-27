@@ -203,6 +203,26 @@ leaves editor splits alone.
 Run `./scripts/test tests/unit/windows/columns_spec.lua` to exercise
 partial closes, inactive tabs, failure cleanup and replacement buffers.
 
+### Temporarily closing layouts
+
+`dapui.suspend()` records only splits still displaying the layout's buffer
+in its owning tab. It saves a focused pane by position because reopening
+creates new window IDs. For a regular editor, both the window and buffer
+must survive. The normal close path commits any pending manual resize
+and remembers omitted panes. This keeps size ownership in one place.
+
+The caller holds the restore function. DAP UI keeps an identity token
+so any later explicit layout operation can cancel it. A session change
+also cancels it, even if focus returns to the same session. Check the
+layout list as well because compact mode can replace it without setup.
+
+The function consumes its saved tabs before the first callback can
+re-enter. It opens inner layouts first with `nvim_win_call` to avoid
+visiting inactive tabs. Check ownership before each open and after
+restoring focus. Refresh visible elements and controls once. If an open
+fails, finish independent layouts and report the first error. See
+[the suspension tests](tests/unit/windows/suspend_spec.lua).
+
 ### Debugging source navigation
 
 Start with [the navigation tests](tests/unit/client/source_spec.lua) and

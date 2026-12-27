@@ -52,10 +52,14 @@ local dap = require("dap")
 ---@nodoc
 local dapui = {}
 
+local api = vim.api
 local windows = require("dapui.windows")
 local config = require("dapui.config")
 local util = require("dapui.util")
 local controls = require("dapui.controls")
+
+-- Only the identity is retained here. The caller owns the saved state.
+local pending_restore
 
 ---@type table<string, dapui.Element>
 ---@nodoc
@@ -92,6 +96,7 @@ end
 function dapui.setup(user_config)
   -- Validate before dismantling the working UI.
   config.setup(user_config)
+  pending_restore = nil
   util.stop_render_tasks()
   controls.reset()
   windows.reset()
@@ -137,6 +142,7 @@ function dapui.setup(user_config)
     if previous == current then
       return
     end
+    pending_restore = nil
     local float = windows.float()
     if float and float.name == "hover" then
       float:close(true)
@@ -322,15 +328,29 @@ function dapui.update_render(update)
   end
 end
 
-local function change_layout(action, args)
+local function refresh_layouts()
+  dapui.update_render({})
+  if
+    config.controls.enabled
+    and windows.visible(config.controls.element)
+    and elements[config.controls.element]
+  then
+    controls.enable_controls(elements[config.controls.element])
+  end
+  controls.refresh_control_panel()
+end
+
+local function change_layout(action, args, owner)
   args = type(args) == "number" and { layout = args } or args or {}
   local index = args.layout
   local layouts = windows.layouts
   if index ~= nil then
     assert(type(index) == "number" and layouts[index], "Invalid layout index: " .. tostring(index))
   end
+  -- Explicit calls supersede a suspended UI, even if already closed.
+  pending_restore = owner
   local height = vim.o.cmdheight
-  local focus = vim.api.nvim_get_current_win()
+  local focus = api.nvim_get_current_win()
   local focused_pane
   local ok, err = pcall(windows.change, function()
     -- Open outer layouts last. A single inner layout may need its earlier
@@ -339,7 +359,7 @@ local function change_layout(action, args)
     if index and action ~= "close" and not layouts[index]:is_open() then
       for i = 1, index - 1 do
         local view = layouts[i]:measure()
-        if view and view.tab == vim.api.nvim_get_current_tabpage() then
+        if view and view.tab == api.nvim_get_current_tabpage() then
           reopen[i] = true
           for pane, win in ipairs(layouts[i].opened_wins) do
             if win == focus then
@@ -370,22 +390,14 @@ local function change_layout(action, args)
   if focused_pane then
     focus = focused_pane.layout.opened_wins[focused_pane.index] or focus
   end
-  if vim.api.nvim_win_is_valid(focus) and vim.api.nvim_get_current_win() ~= focus then
-    vim.api.nvim_set_current_win(focus)
+  if api.nvim_win_is_valid(focus) and api.nvim_get_current_win() ~= focus then
+    api.nvim_set_current_win(focus)
   end
   if not ok then
     error(err, 0)
   end
-  if action ~= "close" then
-    dapui.update_render({})
-    if
-      config.controls.enabled
-      and windows.visible(config.controls.element)
-      and elements[config.controls.element]
-    then
-      controls.enable_controls(elements[config.controls.element])
-    end
-    controls.refresh_control_panel()
+  if action ~= "close" and not owner then
+    refresh_layouts()
   end
 end
 
@@ -396,6 +408,92 @@ end
 ---@param args? dapui.CloseArgs|integer A table or a one-based layout index
 function dapui.close(args)
   change_layout("close", args)
+end
+
+local function capture_layouts(layouts)
+  local focus = api.nvim_get_current_win()
+  local buffer = api.nvim_win_get_buf(focus)
+  local tabs, focused = {}, nil
+  for index, layout in ipairs(layouts) do
+    for pane, win in ipairs(layout.opened_wins) do
+      if layout:owns_window(pane) then
+        tabs[index] = layout.tab
+        if win == focus then
+          focused = { layout = layout, pane = pane }
+        end
+      end
+    end
+  end
+  return tabs,
+    function()
+      -- Editor windows survive the close. A panel gets a new window ID.
+      if focused then
+        if not focused.layout:owns_window(focused.pane) then
+          return
+        end
+        focus = focused.layout.opened_wins[focused.pane]
+      elseif not api.nvim_win_is_valid(focus) or api.nvim_win_get_buf(focus) ~= buffer then
+        return
+      end
+      if focus ~= api.nvim_get_current_win() then
+        api.nvim_set_current_win(focus)
+      end
+    end
+end
+
+--- Temporarily close the visible layouts, for example around :mksession.
+--- Call the returned function once, even after a failed save. It restores
+--- the original tabs, visible panes and focus. A newer panel operation,
+--- setup, compact layout change or debug session change cancels recovery.
+--- This does not stop a debug session or persist anything to disk.
+---@return fun() resume Restore the suspended layouts if still current.
+function dapui.suspend()
+  local layouts, session = windows.layouts, dap.session()
+  local entries, restore_focus = capture_layouts(layouts)
+  local owner = {}
+  change_layout("close", nil, owner)
+  local function current()
+    return pending_restore == owner
+      and vim.v.exiting == vim.NIL
+      and package.loaded.dapui == dapui
+      and package.loaded.dap == dap
+      and windows.layouts == layouts
+      and dap.session() == session
+  end
+
+  return function()
+    -- Consume before any window callbacks can re-enter this function.
+    local tabs = entries
+    entries = nil
+    if not tabs or not next(tabs) or not current() then
+      return
+    end
+    -- Open inner layouts first so no outer one needs to be rebuilt.
+    local restored, failure = false, nil
+    for index = #layouts, 1, -1 do
+      local tab = tabs[index]
+      if tab and api.nvim_tabpage_is_valid(tab) and current() then
+        -- Do not fire TabEnter or select a different tab while saving.
+        local ok, err = pcall(api.nvim_win_call, api.nvim_tabpage_get_win(tab), function()
+          change_layout("open", { layout = index, restore = true }, owner)
+        end)
+        if ok then
+          restored = true
+        else
+          failure = failure or err
+        end
+      end
+    end
+    if restored and current() then
+      restore_focus()
+      if current() then
+        refresh_layouts()
+      end
+    end
+    if failure then
+      error(failure, 0)
+    end
+  end
 end
 
 ---@class dapui.OpenArgs

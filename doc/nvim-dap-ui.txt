@@ -220,6 +220,17 @@ Close one or all of the window layouts
 Parameters~
 {args?} `(dapui.CloseArgs|integer)` A table or a one-based layout index
 
+                                                               *dapui.suspend()*
+`suspend`()
+
+Temporarily close the visible layouts, for example around :mksession.
+Call the returned function once, even after a failed save. It restores
+the original tabs, visible panes and focus. A newer panel operation,
+setup, compact layout change or debug session change cancels recovery.
+This does not stop a debug session or persist anything to disk.
+Return~
+`(fun())` resume Restore the suspended layouts if still current.
+
                                                                 *dapui.OpenArgs*
 Fields~
 {restore?} `(boolean)` Leave missing panes hidden after a temporary close.
