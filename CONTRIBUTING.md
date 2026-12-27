@@ -175,7 +175,7 @@ and the separator. A 32-column explorer then occupies 73 columns.
 
 For explicit operations, [the window manager](lua/dapui/windows/init.lua)
 captures the current tab and tabs with open debugger panels. It restores
-editor widths before the controller records its next observation, even if
+editor sizes before the controller records its next observation, even if
 the operation failed. A replacement setup invalidates the old snapshot.
 Setup and compact mode also use this path to close existing layouts.
 
@@ -184,6 +184,8 @@ Setup and compact mode also use this path to close existing layouts.
 2. Save the live width of each independent fixed child of a row. A stack
    qualifies when all its members set `winfixwidth`. One window can move
    its shared border. Skip a fixed grid with its own vertical dividers.
+   Repeat on the other axis for `winfixheight`. A bottom tool can then
+   keep its height while its width follows the file above it.
 3. After the operation, check the tab, membership, buffers and fixed
    options again. A surviving column can be restored even if a different
    editor changed buffers. Leave unrelated tabs and floats alone.

@@ -305,9 +305,9 @@ missing pane. Integrations that temporarily call `close()` can use
 
 Panel operations also respect a neighboring sidebar's live width. Use
 `:setlocal winfixwidth` in each window of a stacked sidebar. A horizontal
-tool sharing a column with a flexible file follows the file's width. A
-grid of fixed windows with internal vertical dividers keeps Neovim's
-native sizing. This protection applies during open, close and toggle
+tool sharing a column with a flexible file follows the file's width. Use
+`:setlocal winfixheight` to preserve the tool's height. A grid of fixed
+windows with internal dividers keeps Neovim's native sizing. This protection applies during open, close and toggle
 even when automatic panel restoration is off.
 
 ### Compact layouts

@@ -88,16 +88,21 @@ local function editors(tab, layouts)
     if node[1] == "leaf" then
       local win = node[2]
       if not panels[win] then
-        return { win = win, buf = api.nvim_win_get_buf(win), fixed = vim.wo[win].winfixwidth }
+        return {
+          win = win,
+          buf = api.nvim_win_get_buf(win),
+          fixed = { row = vim.wo[win].winfixwidth, col = vim.wo[win].winfixheight },
+        }
       end
       return
     end
-    local children, fixed = {}, true
+    local children, fixed = {}, { row = true, col = true }
     for _, child in ipairs(node[2]) do
       local editor = collect(child)
       if editor then
         children[#children + 1] = editor
-        fixed = fixed and editor.fixed
+        fixed.row = fixed.row and editor.fixed.row
+        fixed.col = fixed.col and editor.fixed.col
       end
     end
     if #children == 1 then
@@ -110,29 +115,37 @@ local function editors(tab, layouts)
   return collect(vim.fn.winlayout(api.nvim_tabpage_get_number(tab)))
 end
 
--- Only a single row or column has one unambiguous set of proportions.
+-- A row divides width. A column divides height. A group with a shared
+-- border can be resized through any of its members.
+local axes = {
+  row = { get = api.nvim_win_get_width, set = M.set_width },
+  col = { get = api.nvim_win_get_height, set = M.set_height },
+}
+
 local function flat_panes(tree)
-  local horizontal = tree.kind == "row"
-  local fixed = horizontal and "winfixwidth" or "winfixheight"
-  local get = horizontal and api.nvim_win_get_width or api.nvim_win_get_height
   local panes = {}
   for i, child in ipairs(tree.children) do
-    local win = child.win
-    if not win then
+    if not child.win then
       return
     end
-    panes[i] = { win = win, buf = child.buf, fixed = vim.wo[win][fixed], size = get(win) }
+    panes[i] = {
+      win = child.win,
+      buf = child.buf,
+      fixed = child.fixed[tree.kind],
+      size = axes[tree.kind].get(child.win),
+    }
   end
   return panes
 end
 
--- One representative moves the shared border of a whole stack. Never
--- assign competing widths to leaves inside an entirely fixed grid.
-local function column_window(node)
+-- Skip a fully fixed grid with internal dividers on the same axis.
+-- Assigning widths or heights to its leaves would impose conflicting
+-- constraints on the outer border.
+local function representative(node, kind)
   if node.win then
     return node.win
   end
-  if node.kind == "col" then
+  if node.kind ~= kind then
     for _, child in ipairs(node.children) do
       if not child.win then
         return
@@ -142,16 +155,16 @@ local function column_window(node)
   end
 end
 
-local function columns(tree, result)
+local function fixed_groups(tree, kind, result)
   result = result or {}
   for _, child in ipairs(tree.children or {}) do
-    if tree.kind == "row" and child.fixed then
-      local win = column_window(child)
+    if tree.kind == kind and child.fixed[kind] then
+      local win = representative(child, kind)
       if win then
         result[win] = child
       end
-    else
-      columns(child, result)
+    elseif child.children then
+      fixed_groups(child, kind, result)
     end
   end
   return result
@@ -163,11 +176,18 @@ local function capture_tab(tab, layouts, proportions)
     return
   end
   local panes = proportions and flat_panes(tree)
-  local fixed, widths = columns(tree), {}
-  for win in pairs(fixed) do
-    widths[win] = api.nvim_win_get_width(win)
+  local targets = {}
+  for kind, axis in pairs(axes) do
+    local groups = fixed_groups(tree, kind)
+    if next(groups) then
+      local sizes = {}
+      for win in pairs(groups) do
+        sizes[win] = axis.get(win)
+      end
+      targets[kind] = { groups = groups, sizes = sizes }
+    end
   end
-  if not panes and not next(widths) then
+  if not panes and not next(targets) then
     return
   end
   return function()
@@ -179,21 +199,17 @@ local function capture_tab(tab, layouts, proportions)
       return
     end
     if panes and tab == api.nvim_get_current_tabpage() and vim.deep_equal(tree, live) then
-      local horizontal = tree.kind == "row"
-      local option = horizontal and "winfixwidth" or "winfixheight"
-      for _, pane in ipairs(panes) do
-        if vim.wo[pane.win][option] ~= pane.fixed then
-          return
-        end
-      end
-      if M.divide(panes, horizontal) then
+      if M.divide(panes, tree.kind == "row") then
         return
       end
     end
-    local current = columns(live)
-    for win, width in pairs(widths) do
-      if vim.deep_equal(fixed[win], current[win]) and api.nvim_win_get_width(win) ~= width then
-        M.set_width(win, width)
+    for kind, saved in pairs(targets) do
+      local axis = axes[kind]
+      local current = fixed_groups(live, kind)
+      for win, size in pairs(saved.sizes) do
+        if vim.deep_equal(saved.groups[win], current[win]) and axis.get(win) ~= size then
+          axis.set(win, size)
+        end
       end
     end
   end
