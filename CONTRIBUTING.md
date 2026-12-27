@@ -134,12 +134,15 @@ windows changed, without identifying the command that changed them.
 
 1. WinNew, WinClosed, WinResized, VimResized and TabEnter queue one scheduled
    pass. WinClosed runs before Neovim distributes the space. Remember the
-   affected tab even if a split opens and closes in one turn.
+   affected tab even if a split opens and closes in one turn. Invalidate
+   the tab on entry too. A temporary change to the tab line can leave
+   panes smaller even after the original grid returns.
 2. Read every layout before writing any sizes. A new tree or grid, or a
-   moving outer border, invalidates the previous geometry. Restore the tab's
-   areas in configuration order so the outer sidebar leaves the tray its
-   new width. A change in total space along the divided axis only requires
-   redistributing the panes.
+   moving outer border, invalidates the previous geometry. Read the first
+   and last split positions because the tab line can claim a row without
+   changing the terminal dimensions. Restore areas in configuration
+   order so the outer sidebar leaves the tray its new width. A change in
+   total space along the divided axis only requires redistributing the panes.
 3. On a stable tree and grid, a change at the inner edge sets a preferred
    size. A divider movement at constant total space sets new proportions.
    This includes addressed commands and drags from a neighboring split.
