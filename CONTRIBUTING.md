@@ -189,8 +189,16 @@ Setup and compact mode also use this path to close existing layouts.
 3. After the operation, check the tab, membership, buffers and fixed
    options again. A surviving column can be restored even if a different
    editor changed buffers. Leave unrelated tabs and floats alone.
-4. Discard the snapshot. This lets a manual adjustment or a clamped width
-   become the next starting point. Deferred resize events never replay it.
+4. Discard the operation's snapshot. A manual adjustment or a clamped
+   width becomes the next starting point.
+
+By the time VimResized runs, both a tray and its neighbor may have lost
+rows. The controller keeps one observation of fixed sizes per visible
+debugger tab. It uses that observation only when the grid changes and
+the split tree is unchanged. A structural edit uses the live sizes just
+before repair. Both paths check window and buffer identities before
+writing and record the actual sizes afterward. A divider-only repair
+leaves editor splits alone.
 
 Run `./scripts/test tests/unit/windows/columns_spec.lua` to exercise
 partial closes, inactive tabs, failure cleanup and replacement buffers.
