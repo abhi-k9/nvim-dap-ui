@@ -1,5 +1,4 @@
 local api = vim.api
-local splits = require("dapui.windows.splits")
 local util = require("dapui.util")
 
 -- The tab line can appear when a second file opens, without VimResized
@@ -91,11 +90,7 @@ return function(layouts, group)
         end
       end
       if operation then
-        local restore = splits.capture(layouts)
         operation()
-        if restore and not stopped then
-          restore()
-        end
       elseif not next(areas) and not next(panes) then
         last, invalidated = views, {}
         return

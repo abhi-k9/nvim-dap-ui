@@ -5,6 +5,7 @@ local api = vim.api
 local util = require("dapui.util")
 local config = require("dapui.config")
 local WindowLayout = require("dapui.windows.layout")
+local splits = require("dapui.windows.splits")
 
 local active_float
 local watching = {}
@@ -55,7 +56,7 @@ local function horizontal_layout(height, position, win_states, buffers)
     win_states = win_states,
     get_win_size = api.nvim_win_get_width,
     get_area_size = api.nvim_win_get_height,
-    set_area_size = api.nvim_win_set_height,
+    set_area_size = splits.set_height,
     buffers = buffers,
     open_index = open_tray_win,
   })
@@ -74,7 +75,7 @@ local function vertical_layout(width, position, win_states, buffers)
     win_states = win_states,
     get_win_size = api.nvim_win_get_height,
     get_area_size = api.nvim_win_get_width,
-    set_area_size = api.nvim_win_set_width,
+    set_area_size = splits.set_width,
     buffers = buffers,
     open_index = open_side_win,
   })
@@ -97,14 +98,33 @@ local function force_buffers()
   end
 end
 
+local function preserve_editors(operation)
+  local layouts, owner = M.layouts, resizer
+  local restore = splits.capture(layouts, config.restore_layout)
+  local ok, err = pcall(operation)
+  -- A new setup owns the replacement windows. Otherwise finish cleanup
+  -- even if a panel failed halfway through opening or closing.
+  if M.layouts == layouts and owner == resizer and vim.v.exiting == vim.NIL then
+    local restored, failure = pcall(restore)
+    if ok and not restored then
+      error(failure, 0)
+    end
+  end
+  if not ok then
+    error(err, 0)
+  end
+end
+
 function M.change(operation)
   if resizer then
-    return resizer.change(operation)
+    return resizer.change(function()
+      preserve_editors(operation)
+    end)
   end
   for _, layout in ipairs(M.layouts) do
     layout:update_sizes()
   end
-  operation()
+  preserve_editors(operation)
 end
 
 function M.reset()
@@ -116,8 +136,15 @@ function M.reset()
   if active_float then
     active_float:close(true)
   end
-  for _, layout in ipairs(M.layouts) do
-    layout:close()
+  -- Setup and compact mode can dismantle panels outside change().
+  if vim.iter(M.layouts):any(function(layout)
+    return layout:is_open()
+  end) then
+    preserve_editors(function()
+      for _, layout in ipairs(M.layouts) do
+        layout:close()
+      end
+    end)
   end
   if dummy_buf then
     util.release_buffer(dummy_buf)
