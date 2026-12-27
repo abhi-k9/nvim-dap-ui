@@ -215,6 +215,12 @@ local function capture_tab(tab, layouts, proportions)
   end
 end
 
+-- Capture at most one fixed-size snapshot for a tab, regardless of how
+-- many layouts share it. No editor proportions are replayed on grid changes.
+function M.fixed_restore(tab, layouts)
+  return capture_tab(tab, layouts, false) or function() end
+end
+
 -- Only the opening tab and tabs that already own panels can be affected.
 -- Window IDs let us restore inactive columns without switching tabs.
 function M.capture(layouts, proportions)

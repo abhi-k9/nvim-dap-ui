@@ -1,4 +1,5 @@
 local api = vim.api
+local splits = require("dapui.windows.splits")
 local util = require("dapui.util")
 
 -- The tab line can appear when a second file opens, without VimResized
@@ -27,6 +28,10 @@ local function observe(layout)
   return view
 end
 
+local function grid_changed(before, after)
+  return before.columns ~= after.columns or before.top ~= after.top or before.bottom ~= after.bottom
+end
+
 -- WinResized reports effects, not the command or the window it addressed.
 -- A moving outer edge belongs to a neighbor. The inner boundary can be
 -- adjusted from either side, regardless of which window currently has focus.
@@ -38,9 +43,7 @@ local function reconcile(layout, before, after, structural)
     structural
     or not before
     or before.tab ~= after.tab
-    or before.columns ~= after.columns
-    or before.top ~= after.top
-    or before.bottom ~= after.bottom
+    or grid_changed(before, after)
     or not vim.deep_equal(before.tree, after.tree)
   then
     return "area"
@@ -66,9 +69,20 @@ end
 -- One controller per setup, shared by explicit changes and queued repairs.
 -- Explicit operations consume pending work synchronously, even if called
 -- before Neovim has delivered WinResized (notably during session saves).
-return function(layouts, group)
+return function(layouts, group, preserve_editors)
   local last, invalidated = {}, {}
   local busy, pending, stopped = false, false, false
+  -- VimResized arrives after Neovim has already distributed the new grid.
+  -- An adjacent fixed tool may have lost rows along with the debugger tray.
+  local function remember(views)
+    local fixed = {}
+    for _, view in pairs(views) do
+      fixed[view.tab] = fixed[view.tab] or splits.fixed_restore(view.tab, layouts)
+      view.restore_fixed = fixed[view.tab]
+    end
+    last, invalidated = views, {}
+  end
+
   local function change(operation)
     if busy then
       return
@@ -82,35 +96,53 @@ return function(layouts, group)
         local view = observe(layout)
         views[layout] = view
         local repair = reconcile(layout, last[layout], view, view and invalidated[view.tab])
-        if repair == "area" then
-          -- Restoring a sidebar also changes the available tray width.
-          areas[view.tab] = true
+        if repair == "area" and not operation and not areas[view.tab] then
+          -- Reuse the last observation only for the same split tree on
+          -- a changed grid. Structural edits start with their live sizes.
+          local before = last[layout]
+          local resized = before
+            and before.tab == view.tab
+            and grid_changed(before, view)
+            and vim.deep_equal(before.tree, view.tree)
+          areas[view.tab] = resized and before.restore_fixed
+            or splits.fixed_restore(view.tab, layouts)
         elseif repair == "panes" then
           panes[layout] = true
         end
       end
       if operation then
-        operation()
+        preserve_editors(operation)
       elseif not next(areas) and not next(panes) then
-        last, invalidated = views, {}
+        remember(views)
         return
       else
-        for _, layout in ipairs(layouts) do
-          if stopped then
-            return
-          end
-          local view = views[layout]
-          if view and areas[view.tab] then
-            layout:resize()
-          elseif panes[layout] then
-            layout:resize({ panes_only = true })
+        local function repair()
+          for _, layout in ipairs(layouts) do
+            if stopped then
+              return
+            end
+            local view = views[layout]
+            if view and areas[view.tab] then
+              layout:resize()
+            elseif panes[layout] then
+              layout:resize({ panes_only = true })
+            end
           end
         end
+        if next(areas) then
+          preserve_editors(repair, function()
+            for _, restore in pairs(areas) do
+              restore()
+            end
+          end)
+        else
+          repair()
+        end
       end
-      invalidated = {}
       for _, layout in ipairs(layouts) do
-        last[layout] = observe(layout)
+        views[layout] = observe(layout)
       end
+      remember(views)
     end)
     local restored, failure = pcall(function()
       if vim.o.cmdheight ~= height then

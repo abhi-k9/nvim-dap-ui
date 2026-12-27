@@ -98,9 +98,9 @@ local function force_buffers()
   end
 end
 
-local function preserve_editors(operation)
+local function preserve_editors(operation, restore)
   local layouts, owner = M.layouts, resizer
-  local restore = splits.capture(layouts, config.restore_layout)
+  restore = restore or splits.capture(layouts, config.restore_layout)
   local ok, err = pcall(operation)
   -- A new setup owns the replacement windows. Otherwise finish cleanup
   -- even if a panel failed halfway through opening or closing.
@@ -117,9 +117,7 @@ end
 
 function M.change(operation)
   if resizer then
-    return resizer.change(function()
-      preserve_editors(operation)
-    end)
+    return resizer.change(operation)
   end
   for _, layout in ipairs(M.layouts) do
     layout:update_sizes()
@@ -212,7 +210,7 @@ function M.setup(element_buffers, reopen, modes)
     })
   end
   if config.restore_layout then
-    resizer = require("dapui.windows.resize")(M.layouts, group)
+    resizer = require("dapui.windows.resize")(M.layouts, group, preserve_editors)
   end
   if config.force_buffers then
     api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave" }, {
