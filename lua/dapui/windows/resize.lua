@@ -2,13 +2,28 @@ local api = vim.api
 local splits = require("dapui.windows.splits")
 local util = require("dapui.util")
 
+-- The tab line can appear when a second file opens, without VimResized
+-- or a change to &lines. Read this tab's actual split area. Inactive tabs
+-- may not have adopted the new dimensions yet.
+local function corner(node, last)
+  while node[1] ~= "leaf" do
+    local children = node[2]
+    node = children[last and #children or 1]
+  end
+  return node[2]
+end
+
 -- An observation describes what Neovim could actually fit. It is separate
 -- from the preferred dimensions stored by WindowLayout, even after clamping.
 local function observe(layout)
   local view = layout:measure()
   if view then
     view.tree = vim.fn.winlayout(api.nvim_tabpage_get_number(view.tab))
-    view.columns, view.lines = vim.o.columns, vim.o.lines
+    local first, last = corner(view.tree, false), corner(view.tree, true)
+    local row, col = unpack(api.nvim_win_get_position(last))
+    view.top = api.nvim_win_get_position(first)[1]
+    view.bottom = row + api.nvim_win_get_height(last)
+    view.columns = col + api.nvim_win_get_width(last)
   end
   return view
 end
@@ -25,7 +40,8 @@ local function reconcile(layout, before, after, structural)
     or not before
     or before.tab ~= after.tab
     or before.columns ~= after.columns
-    or before.lines ~= after.lines
+    or before.top ~= after.top
+    or before.bottom ~= after.bottom
     or not vim.deep_equal(before.tree, after.tree)
   then
     return "area"
@@ -52,7 +68,7 @@ end
 -- Explicit operations consume pending work synchronously, even if called
 -- before Neovim has delivered WinResized (notably during session saves).
 return function(layouts, group)
-  local last, closed = {}, {}
+  local last, invalidated = {}, {}
   local busy, pending, stopped = false, false, false
   local function change(operation)
     if busy then
@@ -66,7 +82,7 @@ return function(layouts, group)
       for _, layout in ipairs(layouts) do
         local view = observe(layout)
         views[layout] = view
-        local repair = reconcile(layout, last[layout], view, view and closed[view.tab])
+        local repair = reconcile(layout, last[layout], view, view and invalidated[view.tab])
         if repair == "area" then
           -- Restoring a sidebar also changes the available tray width.
           areas[view.tab] = true
@@ -81,7 +97,7 @@ return function(layouts, group)
           restore()
         end
       elseif not next(areas) and not next(panes) then
-        last, closed = views, {}
+        last, invalidated = views, {}
         return
       else
         for _, layout in ipairs(layouts) do
@@ -96,7 +112,7 @@ return function(layouts, group)
           end
         end
       end
-      closed = {}
+      invalidated = {}
       for _, layout in ipairs(layouts) do
         last[layout] = observe(layout)
       end
@@ -130,7 +146,11 @@ return function(layouts, group)
       if not api.nvim_win_is_valid(win) or api.nvim_win_get_config(win).relative ~= "" then
         return
       end
-      closed[api.nvim_win_get_tabpage(win)] = true
+      invalidated[api.nvim_win_get_tabpage(win)] = true
+    elseif event.event == "TabEnter" then
+      -- A tab line plugin may already have taken and returned a row,
+      -- leaving different pane sizes inside the same outer rectangle.
+      invalidated[api.nvim_get_current_tabpage()] = true
     end
     if pending then
       return

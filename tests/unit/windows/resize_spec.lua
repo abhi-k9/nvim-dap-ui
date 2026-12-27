@@ -158,6 +158,41 @@ describe("split size ownership", function()
     assert.equal(20, api.nvim_win_get_width(sidebar.opened_wins[1]))
   end)
 
+  it("does not learn the row taken by a tab line", function()
+    local original = vim.o.showtabline
+    vim.o.showtabline = 0
+    resized()
+    local win = tray.opened_wins[1]
+    api.nvim_win_set_height(win, 7)
+    resized()
+    vim.o.showtabline = 2
+    resized()
+    local shown = api.nvim_win_get_height(win)
+    vim.o.showtabline = original
+    resized()
+    assert.equal(7, shown)
+    assert.equal(7, api.nvim_win_get_height(win))
+  end)
+
+  it("rechecks the returning tab even when the outer grid looks unchanged", function()
+    local win = tray.opened_wins[1]
+    api.nvim_win_set_height(win, 7)
+    resized()
+    vim.cmd.tabnew()
+    drain()
+    -- Simulate a tab line plugin redistributing a row during TabEnter.
+    api.nvim_create_autocmd("TabEnter", {
+      once = true,
+      callback = function()
+        api.nvim_win_set_height(win, 6)
+      end,
+    })
+    vim.cmd.tabclose()
+    drain()
+    assert.equal(7, api.nvim_win_get_height(win))
+    assert.equal(7, tray.area_state.size)
+  end)
+
   it("keeps simple editor proportions and fixed heights across toggles", function()
     ui.close()
     vim.cmd("vertical 24split")
