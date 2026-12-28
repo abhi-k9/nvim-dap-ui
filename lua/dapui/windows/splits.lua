@@ -155,22 +155,25 @@ local function representative(node, kind)
   end
 end
 
-local function fixed_groups(tree, kind, result)
+local function fixed_groups(tree, kind, result, leading)
   result = result or {}
-  for _, child in ipairs(tree.children or {}) do
+  for i, child in ipairs(tree.children or {}) do
     if tree.kind == kind and child.fixed[kind] then
       local win = representative(child, kind)
       if win then
         result[win] = child
+        if leading and i < #tree.children then
+          leading[win] = true
+        end
       end
     elseif child.children then
-      fixed_groups(child, kind, result)
+      fixed_groups(child, kind, result, leading)
     end
   end
   return result
 end
 
-local function capture_tab(tab, layouts, proportions)
+local function capture_tab(tab, layouts, proportions, leading)
   local tree = editors(tab, layouts)
   if not tree or tree.win then
     return
@@ -178,7 +181,7 @@ local function capture_tab(tab, layouts, proportions)
   local panes = proportions and flat_panes(tree)
   local targets = {}
   for kind, axis in pairs(axes) do
-    local groups = fixed_groups(tree, kind)
+    local groups = fixed_groups(tree, kind, nil, kind == "row" and leading)
     if next(groups) then
       local sizes = {}
       for win in pairs(groups) do
@@ -190,7 +193,7 @@ local function capture_tab(tab, layouts, proportions)
   if not panes and not next(targets) then
     return
   end
-  return function()
+  local function restore()
     if not api.nvim_tabpage_is_valid(tab) then
       return
     end
@@ -213,12 +216,29 @@ local function capture_tab(tab, layouts, proportions)
       end
     end
   end
+  return restore, targets.row and targets.row.sizes
 end
 
 -- Capture at most one fixed-size snapshot for a tab, regardless of how
 -- many layouts share it. No editor proportions are replayed on grid changes.
 function M.fixed_restore(tab, layouts)
   return capture_tab(tab, layouts, false) or function() end
+end
+
+-- A UI may send a width edit and grid expansion before WinResized.
+-- Neovim grows the last flexible column, falling back to the rightmost
+-- column in an all-fixed row. Earlier fixed columns keep their live widths.
+function M.fixed_snapshot(tab, layouts)
+  local leading = {}
+  local restore, widths = capture_tab(tab, layouts, false, leading)
+  return function(growing)
+    if growing then
+      for win in pairs(leading) do
+        widths[win] = api.nvim_win_get_width(win)
+      end
+    end
+    return restore or function() end
+  end
 end
 
 -- Only the opening tab and tabs that already own panels can be affected.

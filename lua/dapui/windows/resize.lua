@@ -81,8 +81,8 @@ return function(layouts, group, preserve_editors)
   local function remember(views)
     local fixed = {}
     for _, view in pairs(views) do
-      fixed[view.tab] = fixed[view.tab] or splits.fixed_restore(view.tab, layouts)
-      view.restore_fixed = fixed[view.tab]
+      fixed[view.tab] = fixed[view.tab] or splits.fixed_snapshot(view.tab, layouts)
+      view.fixed_snapshot = fixed[view.tab]
     end
     last, invalidated = views, {}
   end
@@ -108,7 +108,7 @@ return function(layouts, group, preserve_editors)
             and before.tab == view.tab
             and grid_changed(before, view)
             and vim.deep_equal(before.tree, view.tree)
-          areas[view.tab] = resized and before.restore_fixed
+          areas[view.tab] = resized and before.fixed_snapshot(view.columns > before.columns)
             or splits.fixed_restore(view.tab, layouts)
         elseif repair == "panes" then
           panes[layout] = true
@@ -174,7 +174,7 @@ return function(layouts, group, preserve_editors)
     if invalidated[tab] then
       return
     end
-    local live, restore
+    local live, snapshot
     for _, view in pairs(last) do
       if view.tab == tab then
         if not live then
@@ -183,9 +183,9 @@ return function(layouts, group, preserve_editors)
           if grid_changed(view, live) or not vim.deep_equal(view.tree, live.tree) then
             return
           end
-          restore = splits.fixed_restore(tab, layouts)
+          snapshot = splits.fixed_snapshot(tab, layouts)
         end
-        view.restore_fixed = restore
+        view.fixed_snapshot = snapshot
       end
     end
   end

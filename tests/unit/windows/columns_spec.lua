@@ -105,7 +105,7 @@ describe("fixed editor columns", function()
     assert.equal(file, api.nvim_get_current_win())
   end)
 
-  it("preserves a reported fixed width when the grid grows before the queued pass", function()
+  local function grow_grid(report)
     vim.cmd("belowright 4split")
     local bottom = fixed(api.nvim_get_current_win())
     vim.wo[bottom].winfixheight = true
@@ -114,8 +114,10 @@ describe("fixed editor columns", function()
     local columns = vim.o.columns
     splits.set_width(side, 16)
     assert.equal(16, width(side))
-    api.nvim_exec_autocmds("WinResized", { group = "DapuiWindowsSetup" })
-    -- A second UI request can arrive before vim.schedule drains.
+    if report then
+      api.nvim_exec_autocmds("WinResized", { group = "DapuiWindowsSetup" })
+    end
+    -- Two RPC requests can arrive before redraw or the scheduled repair.
     vim.o.columns = columns + 30
     api.nvim_exec_autocmds("VimResized", { group = "DapuiWindowsSetup" })
     local done = false
@@ -129,6 +131,14 @@ describe("fixed editor columns", function()
     vim.o.columns = columns
     assert.equal(16, actual)
     assert.True(shared)
+  end
+
+  it("preserves a reported fixed width when the grid grows before the queued pass", function()
+    grow_grid(true)
+  end)
+
+  it("keeps a manual width when grid growth arrives before WinResized", function()
+    grow_grid(false)
   end)
 
   it("uses the latest manual height when the grid shrinks before VimResized", function()

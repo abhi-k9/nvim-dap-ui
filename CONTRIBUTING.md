@@ -198,10 +198,16 @@ debugger tab. On a stable grid and split tree, WinResized captures fixed
 sizes immediately. A second UI request can change the screen dimensions
 before the scheduled callback processes a manual adjustment.
 The controller uses that observation only when the grid changes and
-the split tree is unchanged. A structural edit uses the live sizes just
-before repair. Both paths check window and buffer identities before
-writing and record the actual sizes afterward. A divider-only repair
-leaves editor splits alone.
+the split tree is unchanged. Sometimes the grid grows before WinResized
+itself. Neovim gives extra columns to the last flexible split or, when
+all are fixed, to the last split. The controller can therefore read the
+current widths of earlier fixed columns before repair. It keeps the
+saved height and the last column’s saved width to avoid recording a
+resize imposed by the grid.
+
+A structural edit uses the live sizes just before repair. Both paths
+check window and buffer identities before writing and record the actual
+sizes afterward. A divider-only repair leaves editor splits alone.
 
 Run `./scripts/test tests/unit/windows/columns_spec.lua` to exercise
 partial closes, inactive tabs, failure cleanup and replacement buffers.
