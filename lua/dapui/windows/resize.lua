@@ -13,17 +13,21 @@ local function corner(node, last)
   return node[2]
 end
 
+local function read_grid(view)
+  view.tree = vim.fn.winlayout(api.nvim_tabpage_get_number(view.tab))
+  local first, last = corner(view.tree, false), corner(view.tree, true)
+  local row, col = unpack(api.nvim_win_get_position(last))
+  view.top = api.nvim_win_get_position(first)[1]
+  view.bottom = row + api.nvim_win_get_height(last)
+  view.columns = col + api.nvim_win_get_width(last)
+end
+
 -- An observation describes what Neovim could actually fit. It is separate
 -- from the preferred dimensions stored by WindowLayout, even after clamping.
 local function observe(layout)
   local view = layout:measure()
   if view then
-    view.tree = vim.fn.winlayout(api.nvim_tabpage_get_number(view.tab))
-    local first, last = corner(view.tree, false), corner(view.tree, true)
-    local row, col = unpack(api.nvim_win_get_position(last))
-    view.top = api.nvim_win_get_position(first)[1]
-    view.bottom = row + api.nvim_win_get_height(last)
-    view.columns = col + api.nvim_win_get_width(last)
+    read_grid(view)
   end
   return view
 end
@@ -162,6 +166,30 @@ return function(layouts, group, preserve_editors)
     stopped, pending = true, false
   end
 
+  -- An attached UI can report a manual resize and change the grid before
+  -- the scheduled repair runs. Keep the latest fixed sizes from the old
+  -- grid, without learning Neovim's redistribution on the new one.
+  local function remember_fixed()
+    local tab = api.nvim_get_current_tabpage()
+    if invalidated[tab] then
+      return
+    end
+    local live, restore
+    for _, view in pairs(last) do
+      if view.tab == tab then
+        if not live then
+          live = { tab = tab }
+          read_grid(live)
+          if grid_changed(view, live) or not vim.deep_equal(view.tree, live.tree) then
+            return
+          end
+          restore = splits.fixed_restore(tab, layouts)
+        end
+        view.restore_fixed = restore
+      end
+    end
+  end
+
   local function queue(event)
     if busy or stopped or not next(last) then
       return
@@ -174,6 +202,8 @@ return function(layouts, group, preserve_editors)
         return
       end
       invalidated[api.nvim_win_get_tabpage(win)] = true
+    elseif event.event == "WinResized" then
+      remember_fixed()
     elseif event.event == "TabEnter" then
       -- A tab line plugin may already have taken and returned a row,
       -- leaving different pane sizes inside the same outer rectangle.

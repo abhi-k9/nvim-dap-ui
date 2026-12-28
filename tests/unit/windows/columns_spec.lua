@@ -105,6 +105,32 @@ describe("fixed editor columns", function()
     assert.equal(file, api.nvim_get_current_win())
   end)
 
+  it("preserves a reported fixed width when the grid grows before the queued pass", function()
+    vim.cmd("belowright 4split")
+    local bottom = fixed(api.nvim_get_current_win())
+    vim.wo[bottom].winfixheight = true
+    api.nvim_set_current_win(file)
+    ui.open()
+    local columns = vim.o.columns
+    splits.set_width(side, 16)
+    assert.equal(16, width(side))
+    api.nvim_exec_autocmds("WinResized", { group = "DapuiWindowsSetup" })
+    -- A second UI request can arrive before vim.schedule drains.
+    vim.o.columns = columns + 30
+    api.nvim_exec_autocmds("VimResized", { group = "DapuiWindowsSetup" })
+    local done = false
+    vim.schedule(function()
+      done = true
+    end)
+    assert.True(vim.wait(1000, function()
+      return done
+    end))
+    local actual, shared = width(side), width(file) == width(bottom)
+    vim.o.columns = columns
+    assert.equal(16, actual)
+    assert.True(shared)
+  end)
+
   it("uses the latest manual height when the grid shrinks before VimResized", function()
     vim.cmd("belowright 4split")
     local bottom = fixed(api.nvim_get_current_win())

@@ -194,7 +194,10 @@ Setup and compact mode also use this path to close existing layouts.
 
 By the time VimResized runs, both a tray and its neighbor may have lost
 rows. The controller keeps one observation of fixed sizes per visible
-debugger tab. It uses that observation only when the grid changes and
+debugger tab. On a stable grid and split tree, WinResized captures fixed
+sizes immediately. A second UI request can change the screen dimensions
+before the scheduled callback processes a manual adjustment.
+The controller uses that observation only when the grid changes and
 the split tree is unchanged. A structural edit uses the live sizes just
 before repair. Both paths check window and buffer identities before
 writing and record the actual sizes afterward. A divider-only repair
