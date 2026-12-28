@@ -9,6 +9,8 @@ return function()
   ---@toc_entry Console
   ---@text
   --- The console window used by nvim-dap for the integrated terminal.
+  --- Reopening an unloaded console allocates a fresh buffer. If output is
+  --- missing, check the adapter's output destination and stdout buffering.
   dapui.elements.console = {}
 
   local allocate = util.create_buffer("DAP Console", { filetype = "dapui_console" })
@@ -16,12 +18,18 @@ return function()
   local autoscroll = true
   ---@nodoc
   local function get_buf()
-    if nio.api.nvim_buf_is_valid(console_buf) then
+    if nio.api.nvim_buf_is_loaded(console_buf) then
       return console_buf
     end
-    console_buf = allocate()
+    -- A hidden console can survive :bunload with a valid ID but no attachment.
+    util.release_buffer(allocate)
+    local buf = allocate()
+    console_buf = buf
+    autoscroll = true
     vim.keymap.set("n", "G", function()
-      autoscroll = true
+      if console_buf == buf then
+        autoscroll = true
+      end
       vim.cmd("normal! G")
     end, { silent = true, buffer = console_buf })
     nio.api.nvim_create_autocmd({ "InsertEnter", "CursorMoved" }, {
@@ -36,7 +44,10 @@ return function()
       end,
     })
     nio.api.nvim_buf_attach(console_buf, false, {
-      on_lines = function(_, _, _, _, _, _)
+      on_lines = function()
+        if console_buf ~= buf then
+          return true
+        end
         local active_buf = nio.api.nvim_win_get_buf(0)
 
         if autoscroll and vim.fn.mode() == "n" and active_buf == console_buf then
@@ -49,7 +60,18 @@ return function()
 
   -- nvim-dap calls this hook to place the debuggee's integrated terminal in
   -- our buffer. Terminal output drives updates directly.
-  dap.defaults.fallback.terminal_win_cmd = get_buf
+  dap.defaults.fallback.terminal_win_cmd = function()
+    local previous = get_buf()
+    if vim.bo[previous].buftype ~= "terminal" then
+      return previous
+    end
+    -- A second runInTerminal needs an empty buffer. Keep the first PTY
+    -- alive and move only the console splits still showing its output.
+    console_buf = -1
+    local next_buf = get_buf()
+    require("dapui.windows").replace_console(previous, next_buf)
+    return next_buf
+  end
 
   function dapui.elements.console.render() end
 
@@ -62,6 +84,7 @@ return function()
   end
 
   function dapui.elements.console.dispose()
+    console_buf = -1
     util.release_buffer(allocate)
   end
 

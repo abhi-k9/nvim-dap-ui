@@ -205,6 +205,11 @@ partial closes, inactive tabs, failure cleanup and replacement buffers.
 
 ### Temporarily closing layouts
 
+For console changes, run `./scripts/test tests/unit/elements/console_spec.lua`
+and `./scripts/test tests/unit/ui_lifecycle_spec.lua`. Check the first PTY
+is still loaded after a second request and that the managed split follows
+the new buffer. A hidden or unloaded console may have no active window.
+
 `dapui.suspend()` records only splits still displaying the layout's buffer
 in its owning tab. It saves a focused pane by position because reopening
 creates new window IDs. For a regular editor, both the window and buffer

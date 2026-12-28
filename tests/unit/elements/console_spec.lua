@@ -34,6 +34,34 @@ describe("console and REPL autoscroll", function()
     end
   end)
 
+  it("replaces an unloaded console before handing it to a new terminal", function()
+    console_buf = console.buffer()
+    local old = console_buf
+    vim.cmd("bunload! " .. old)
+    assert.False(api.nvim_buf_is_loaded(old))
+    console_buf = dap.defaults.fallback.terminal_win_cmd()
+    assert.True(api.nvim_buf_is_loaded(console_buf))
+    assert.equal(console_buf, console.buffer())
+    open_repl()
+    check_handlers()
+    assert.False(api.nvim_buf_is_valid(old))
+  end)
+
+  it("keeps an occupied terminal alive while acquiring another console", function()
+    local acquire = dap.defaults.fallback.terminal_win_cmd
+    local first = acquire()
+    local channel = api.nvim_open_term(first, {})
+    console_buf = acquire()
+    assert.not_equal(first, console_buf)
+    assert.equal(console_buf, console.buffer())
+    assert.equal("nofile", vim.bo[console_buf].buftype)
+    api.nvim_chan_send(channel, "still running")
+    assert.True(vim.wait(1000, function()
+      return api.nvim_buf_get_lines(first, 0, 1, false)[1]:find("still running", 1, true) ~= nil
+    end))
+    api.nvim_buf_delete(first, { force = true })
+  end)
+
   it("preserves console handlers when opening and recreating the REPL", function()
     console_buf = console.buffer()
     open_repl()

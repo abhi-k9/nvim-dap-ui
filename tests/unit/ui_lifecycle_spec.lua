@@ -41,6 +41,23 @@ describe("UI ownership and delayed responses", function()
     require("dapui.util").stop_render_tasks()
   end)
 
+  it("moves only the managed console split when another terminal starts", function()
+    ui.open()
+    local acquire = dap.defaults.fallback.terminal_win_cmd
+    local first = acquire()
+    local pane = vim.fn.bufwinid(first)
+    assert.Not.equal(-1, pane)
+    api.nvim_open_term(first, {})
+    local second = acquire()
+    assert.Not.equal(first, second)
+    assert.equal(second, api.nvim_win_get_buf(pane))
+    assert.True(windows.visible("console"))
+    assert.True(api.nvim_buf_is_loaded(first))
+    ui.close()
+    assert.False(api.nvim_win_is_valid(pane))
+    api.nvim_buf_delete(first, { force = true })
+  end)
+
   it("leaves unsaved files and the nvim-dap REPL alone across setup", function()
     local path = vim.fn.tempname() .. "-DAP Watches.md"
     vim.fn.writefile({ "original" }, path)

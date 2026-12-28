@@ -268,6 +268,13 @@ Element ID: `console`
 
 The console window used by nvim-dap for the integrated terminal.
 
+After `:bunload`, reopening the console creates a fresh buffer. When a
+second integrated terminal starts in an occupied console, the split shows
+the new job and the original terminal stays available via `:ls!`. If output
+is missing, check whether the adapter uses the integrated terminal or
+sends output to the REPL. Try a program that explicitly flushes stdout.
+The console can only display bytes the process has written.
+
 ## Usage
 
 ```lua

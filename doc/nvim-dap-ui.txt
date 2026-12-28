@@ -550,6 +550,8 @@ Mappings:
 dapui.elements.console                                  *dapui.elements.console*
 
 The console window used by nvim-dap for the integrated terminal.
+Reopening an unloaded console allocates a fresh buffer. If output is
+missing, check the adapter's output destination and stdout buffering.
 
 
 ==============================================================================

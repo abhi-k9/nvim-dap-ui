@@ -220,6 +220,21 @@ function M.setup(element_buffers, reopen, modes)
   end
 end
 
+function M.replace_console(previous, buf)
+  for _, layout in ipairs(M.layouts) do
+    for i, win in ipairs(layout.opened_wins) do
+      if
+        layout.opened_bufs[i] == previous
+        and api.nvim_win_is_valid(win)
+        and api.nvim_win_get_buf(win) == previous
+        and pcall(api.nvim_win_set_buf, win, buf)
+      then
+        layout.opened_bufs[i] = buf
+      end
+    end
+  end
+end
+
 function M.register_element(name, elem)
   registered_elements[name] = elem
   force_buffers()
